@@ -14,6 +14,7 @@ import { Editor } from '@tiptap/core';
 import type { JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { HighlightedCodeBlock, lowlight } from '../board-item/tiptap.service';
+import { indentLines, outdentLines } from '../board-item/tiptap.extension';
 
 /**
  * Rich-text input for quiz OPEN answers. Reuses the SAME editor building blocks
@@ -67,23 +68,17 @@ export class QuizAnswerEditorComponent
       content: this.doc ?? '',
       editorProps: {
         attributes: { class: 'quiz-answer-content', spellcheck: 'true' },
-        // Tab inserts a real tab instead of moving focus to the next control.
-        // Handled here (not via the note's TabIndent extension) because that one
-        // depends on the list extensions, which this slim editor doesn't load.
+        // Tab indents instead of moving focus to the next control, same rules
+        // as notes. Handled here (not via the note's TabIndent extension)
+        // because that one depends on the list extensions, which this slim
+        // editor doesn't load.
         handleKeyDown: (view, event) => {
           if (event.key !== 'Tab') return false;
           event.preventDefault();
           const { state, dispatch } = view;
-          if (!event.shiftKey) {
-            dispatch(state.tr.insertText('\t'));
-            return true;
-          }
-          // Shift+Tab: outdent by removing a tab right before the cursor, if any.
-          const sel = state.selection;
-          if (sel.empty && sel.from > 0) {
-            const before = state.doc.textBetween(sel.from - 1, sel.from);
-            if (before === '\t') dispatch(state.tr.delete(sel.from - 1, sel.from));
-          }
+          if (event.shiftKey) outdentLines(state, dispatch);
+          else if (!state.selection.empty) indentLines(state, dispatch);
+          else dispatch(state.tr.insertText('\t'));
           return true;
         },
       },

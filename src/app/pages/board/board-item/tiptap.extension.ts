@@ -1,7 +1,7 @@
 import { Mark as TiptapMark, mergeAttributes } from '@tiptap/core';
 import { Extension } from '@tiptap/core';
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details';
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 
 /** Mark linking a span of text to another board element. Clicking the text
@@ -127,11 +127,13 @@ export const EmptyLineFontSize = Extension.create({
  * Tab handling inside note editors: keep focus in the editor and indent instead
  * of moving to the next focusable element on the page.
  *
- * - In a list: Tab sinks (indents) the item, Shift-Tab lifts it.
- * - In a code block: Tab inserts a real tab character.
  * - In a table: defer to the Table extension's cell navigation.
- * - Otherwise: insert a small indent (four non-breaking spaces) and swallow the
- *   key so the browser does not shift focus.
+ * - In a list: Tab sinks (indents) the item, Shift-Tab lifts it. Never a tab
+ *   character, even when the item can't go deeper. Code blocks inside a list
+ *   follow the code rules below.
+ * - Selected text (paragraphs, code blocks): Tab puts a tab in front of every
+ *   selected line, Shift-Tab takes one indent off each of them.
+ * - Caret only: Tab inserts a tab, Shift-Tab takes the indent off its line.
  */
 export const TabIndent = Extension.create({
   name: 'tabIndent',
@@ -142,23 +144,91 @@ export const TabIndent = Extension.create({
       Tab: () => {
         // Let the table extension own Tab (move to next cell).
         if (editor.isActive('table')) return false;
-        // Indent a list item instead of inserting a tab.
-        if (editor.can().sinkListItem('listItem')) {
-          return editor.commands.sinkListItem('listItem');
+        if (editor.isActive('listItem') && !editor.isActive('codeBlock')) {
+          editor.commands.sinkListItem('listItem');
+          return true;
         }
-        // Everywhere else (paragraphs, code blocks): insert a real tab. The
-        // editor renders paragraphs with white-space: pre-wrap + tab-size so the
+        const { state, dispatch } = editor.view;
+        if (!state.selection.empty) {
+          indentLines(state, dispatch);
+          return true;
+        }
+        // The editor renders text with white-space: pre-wrap + tab-size, so the
         // \t shows as indentation and is preserved in the stored content.
         return editor.commands.insertContent('\t');
       },
       'Shift-Tab': () => {
         if (editor.isActive('table')) return false;
-        if (editor.can().liftListItem('listItem')) {
-          return editor.commands.liftListItem('listItem');
+        if (editor.isActive('listItem') && !editor.isActive('codeBlock')) {
+          editor.commands.liftListItem('listItem');
+          return true;
         }
-        // Swallow so focus does not leave the editor.
+        const { state, dispatch } = editor.view;
+        outdentLines(state, dispatch);
+        // Swallow even when there was nothing to remove, so focus stays here.
         return true;
       },
     };
   },
 });
+
+type Dispatch = (tr: Transaction) => void;
+
+/** Start and end of every line the selection touches. A line is a text block,
+ *  or a part of one split by a hard break (Shift+Enter) or, in a code block, a
+ *  newline. A selection ending at the very start of a line leaves that line
+ *  out, as code editors do. */
+function selectedLines(state: EditorState): Array<{ start: number; end: number }> {
+  const { from, to } = state.selection;
+  const lines: Array<{ start: number; end: number }> = [];
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    const contentStart = pos + 1;
+    const starts = [contentStart];
+    node.forEach((child, offset) => {
+      const childPos = contentStart + offset;
+      if (child.type.name === 'hardBreak') {
+        starts.push(childPos + child.nodeSize);
+      } else if (child.isText && node.type.spec.code) {
+        for (let i = child.text!.indexOf('\n'); i !== -1; i = child.text!.indexOf('\n', i + 1)) {
+          starts.push(childPos + i + 1);
+        }
+      }
+    });
+    const blockEnd = contentStart + node.content.size;
+    starts.forEach((start, k) => {
+      const end = k + 1 < starts.length ? starts[k + 1] - 1 : blockEnd;
+      if (start > to || end < from) return;
+      if (start === to && from < to) return;
+      lines.push({ start, end });
+    });
+    return false;
+  });
+  return lines;
+}
+
+/** Tab in front of every selected line. */
+export function indentLines(state: EditorState, dispatch?: Dispatch): boolean {
+  const lines = selectedLines(state);
+  if (!lines.length) return false;
+  if (dispatch) {
+    const tr = state.tr;
+    // Back to front, so earlier positions stay valid.
+    for (const { start } of lines.reverse()) tr.insertText('\t', start);
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+}
+
+/** One indent off every selected line: a tab, or up to 4 spaces. */
+export function outdentLines(state: EditorState, dispatch?: Dispatch): boolean {
+  const tr = state.tr;
+  for (const { start, end } of selectedLines(state).reverse()) {
+    const head = state.doc.textBetween(start, Math.min(start + 4, end));
+    const width = head.startsWith('\t') ? 1 : /^[ \u00a0]*/.exec(head)![0].length;
+    if (width) tr.delete(start, start + width);
+  }
+  if (!tr.docChanged) return false;
+  dispatch?.(tr.scrollIntoView());
+  return true;
+}
