@@ -246,3 +246,12 @@ app-board-image.board-item-offscreen,
 app-board-drawing.board-item-offscreen {
   content-visibility: hidden;
 }
+
+// While a board item is dragged (item.move.directive), nothing on the page may
+// start or grow a text selection. !important beats the notes' own
+// `user-select: text`.
+body.board-item-dragging,
+body.board-item-dragging * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}

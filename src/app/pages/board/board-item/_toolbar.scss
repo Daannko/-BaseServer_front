@@ -16,6 +16,8 @@
 }
 
 ::ng-deep .note-bar {
+  // Anchor for the table controls row (board-note .table-controls).
+  position: relative;
   flex-direction: column !important;
   align-items: center;
   gap: 4px;

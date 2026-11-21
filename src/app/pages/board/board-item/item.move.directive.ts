@@ -70,6 +70,7 @@ export class ItemMoveDirective implements OnInit, OnDestroy {
         let dragging = false;
         this.didDrag = false;
         let restoreSelect: (() => void) | null = null;
+        const unblockSelect = blockSelectStart(host);
 
         // Keep receiving pointer events even if leaving the element.
         try {
@@ -91,6 +92,8 @@ export class ItemMoveDirective implements OnInit, OnDestroy {
             dragging = true;
             this.didDrag = true;
             restoreSelect = suppressTextSelection(host);
+          } else {
+            dropSelectionOutside(host);
           }
 
           moveEv.preventDefault();
@@ -140,7 +143,9 @@ export class ItemMoveDirective implements OnInit, OnDestroy {
 
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
           restoreSelect?.();
+          unblockSelect();
 
           this.zone.run(() => this.moveEnd.emit());
 
@@ -152,6 +157,8 @@ export class ItemMoveDirective implements OnInit, OnDestroy {
 
         window.addEventListener('pointermove', onMove, { passive: false });
         window.addEventListener('pointerup', onUp, { passive: true });
+        // A cancelled pointer must also end the gesture, or selection stays blocked.
+        window.addEventListener('pointercancel', onUp, { passive: true });
       };
 
       const onClickCapture: EventListener = (ev: Event) => {
@@ -178,17 +185,34 @@ export class ItemMoveDirective implements OnInit, OnDestroy {
 
 /** The pointerdown is not cancelled (other notes need its mousedown), so the
  *  browser starts a text selection and drags it across every note the pointer
- *  passes. Drop it and block new ones for the rest of the drag. A selection
- *  inside the moved item itself (an edited note) is left alone. */
+ *  passes. From pointerdown until pointerup, block new selections unless they
+ *  start in an editable field of the moved item; once the drag starts, drop
+ *  any selection outside the moved item and turn selection off everywhere.
+ *  A body-level
+ *  `user-select: none` is not enough on its own: notes set `user-select: text`
+ *  themselves, so the class below forces it with !important (styles.scss). A
+ *  selection inside the moved item itself (an edited note) is left alone. */
+function blockSelectStart(host: HTMLElement): () => void {
+  const onSelectStart = (e: Event) => {
+    const t = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement;
+    if (t && host.contains(t) && t.closest('input, textarea, [contenteditable="true"]')) return;
+    e.preventDefault();
+  };
+  document.addEventListener('selectstart', onSelectStart, true);
+  return () => document.removeEventListener('selectstart', onSelectStart, true);
+}
+
 function suppressTextSelection(host: HTMLElement): () => void {
+  dropSelectionOutside(host);
+  document.body.classList.add(DRAGGING_CLASS);
+  return () => document.body.classList.remove(DRAGGING_CLASS);
+}
+
+function dropSelectionOutside(host: HTMLElement): void {
   const sel = window.getSelection();
-  if (sel && sel.rangeCount && !host.contains(sel.anchorNode)) {
+  if (sel && sel.rangeCount && !sel.isCollapsed && !host.contains(sel.anchorNode)) {
     sel.removeAllRanges();
   }
-  const body = document.body.style;
-  const prev = body.userSelect;
-  body.userSelect = 'none';
-  return () => {
-    body.userSelect = prev;
-  };
 }
+
+const DRAGGING_CLASS = 'board-item-dragging';

@@ -451,16 +451,21 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  // Floats as a second row just under the text toolbar. Without `top` it took
+  // the flex container's static position and sat on top of the text tools.
   position: absolute;
+  top: 100%;
   left: 50%;
   transform: translateX(-50%);
-  margin-top: 1rem;
+  margin-top: 6px;
+  z-index: 5;
   width: fit-content;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-radius: 12px;
   color: rgba(255, 255, 255, 0.9);
   font-size: 0.95rem;
   background: var(--bp-surface-hi);
+  backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   transition:
     transform 200ms ease-out,
