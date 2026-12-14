@@ -3,7 +3,6 @@ import { Editor } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
-import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
@@ -43,6 +42,17 @@ import {
 import type { BoardItem } from './board-item.data';
 import { BoardLink, EmptyLineFontSize, NoteToggle, TabIndent } from './tiptap.extension';
 import { BoardLinkService } from '../board-link.service';
+import {
+  NoteTable,
+  TableInfo,
+  addColumn,
+  addRow,
+  deleteColumn,
+  deleteRow,
+  fitTable,
+  insertTable,
+  tableInfo,
+} from './table-tools';
 
 type SelectionRange = { from: number; to: number };
 
@@ -177,7 +187,8 @@ export class TiptapService {
   contentEditor?: Editor;
 
   disableTextDrag = true;
-  isTableActive = false;
+  /** State of the table at the caret, null outside a table. */
+  table: TableInfo | null = null;
   isCodeBlockActive = false;
   isToggleActive = false;
   currentCodeLanguage = 'plaintext';
@@ -281,7 +292,7 @@ export class TiptapService {
         Color.configure({ types: ['textStyle'] }),
         BackgroundColor,
         FontFamily,
-        Table.configure({ resizable: true }),
+        NoteTable,
         TableRow,
         TableHeader,
         TableCell,
@@ -412,8 +423,7 @@ export class TiptapService {
   }
 
   detectTableContext(editor: Editor) {
-    this.isTableActive =
-      editor.isActive('tableCell') || editor.isActive('tableHeader');
+    this.table = tableInfo(editor);
 
     this.isCodeBlockActive = editor.isActive('codeBlock');
     this.isToggleActive = editor.isActive('details');
@@ -549,11 +559,7 @@ export class TiptapService {
   }
 
   insertTable(editor: Editor) {
-    editor
-      .chain()
-      .focus()
-      .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-      .run();
+    insertTable(editor);
   }
 
   setLink(editor: Editor) {
@@ -682,26 +688,28 @@ export class TiptapService {
   }
 
   addColumnBefore(editor: Editor) {
-    editor.chain().focus().addColumnBefore().run();
+    addColumn(editor, 'before');
   }
   addColumnAfter(editor: Editor) {
-    editor.chain().focus().addColumnAfter().run();
+    addColumn(editor, 'after');
   }
   deleteColumn(editor: Editor) {
-    editor.chain().focus().deleteColumn().run();
+    deleteColumn(editor);
   }
   addRowBefore(editor: Editor) {
-    editor.chain().focus().addRowBefore().run();
+    addRow(editor, 'before');
   }
   addRowAfter(editor: Editor) {
-    editor.chain().focus().addRowAfter().run();
+    addRow(editor, 'after');
   }
   deleteRow(editor: Editor) {
-    editor.chain().focus().deleteRow().run();
+    deleteRow(editor);
+  }
+  fitTable(editor: Editor) {
+    fitTable(editor);
   }
   deleteTable(editor: Editor) {
     editor.chain().focus().deleteTable().run();
-    this.isTableActive = false;
   }
   mergeCells(editor: Editor) {
     editor.chain().focus().mergeCells().run();
@@ -714,59 +722,5 @@ export class TiptapService {
   }
   toggleHeaderRow(editor: Editor) {
     editor.chain().focus().toggleHeaderRow().run();
-  }
-  toggleHeaderCell(editor: Editor) {
-    editor.chain().focus().toggleHeaderCell().run();
-  }
-  mergeOrSplit(editor: Editor) {
-    editor.chain().focus().mergeOrSplit().run();
-  }
-  fixTables(editor: Editor) {
-    editor.chain().focus().fixTables().run();
-  }
-  goToNextCell(editor: Editor) {
-    editor.chain().focus().goToNextCell().run();
-  }
-  goToPreviousCell(editor: Editor) {
-    editor.chain().focus().goToPreviousCell().run();
-  }
-
-  alignTableLeft(editor: Editor) {
-    this.alignTable(editor, 'left');
-  }
-  alignTableCenter(editor: Editor) {
-    this.alignTable(editor, 'center');
-  }
-  alignTableRight(editor: Editor) {
-    this.alignTable(editor, 'right');
-  }
-
-  private alignTable(editor: Editor, align: 'left' | 'center' | 'right') {
-    const { $from } = editor.state.selection;
-
-    for (let d = $from.depth; d > 0; d--) {
-      if ($from.node(d).type.name === 'table') {
-        const tableStart = $from.start(d);
-        const view = (editor as any).view;
-        const dom = view.domAtPos(tableStart).node;
-        const el = dom.nodeType === 3 ? dom.parentElement : dom;
-        const table = el.closest('table');
-
-        if (table) {
-          if (align === 'left') {
-            table.style.marginLeft = '0';
-            table.style.marginRight = 'auto';
-          } else if (align === 'center') {
-            table.style.marginLeft = 'auto';
-            table.style.marginRight = 'auto';
-          } else if (align === 'right') {
-            table.style.marginLeft = 'auto';
-            table.style.marginRight = '0';
-          }
-        }
-
-        return;
-      }
-    }
   }
 }

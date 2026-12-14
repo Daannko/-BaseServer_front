@@ -95,6 +95,12 @@
   transform: translateY(0);
 }
 
+::ng-deep .navbar-tile-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
 // Active toggle (e.g. code-block button while inside a code block).
 ::ng-deep .navbar-tile-controls button.active {
   color: var(--bp-amber) !important;

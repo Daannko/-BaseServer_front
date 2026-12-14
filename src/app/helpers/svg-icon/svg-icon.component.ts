@@ -46,6 +46,7 @@ export class SvgIconComponent {
       'table-add-row-before': 'board_icons/table/table-insert-up.svg',
       'table-add-row-after': 'board_icons/table/table-insert-down.svg',
       'table-delete-row': 'board_icons/table/table-row-delete.svg',
+      'table-fit': 'board_icons/table/table-fit.svg',
       'table-delete': 'board_icons/table/table-delete.svg',
       'table-merge-cells': 'board_icons/table/table-cells-merge.svg',
       'table-split-cell': 'board_icons/table/table-cells-split.svg',

@@ -4,7 +4,6 @@ import { getSchema, JSONContent } from '@tiptap/core';
 import { DOMSerializer, Node as PMNode, Schema } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import { Code } from '@tiptap/extension-code';
-import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
@@ -15,6 +14,7 @@ import Color from '@tiptap/extension-color';
 import DOMPurify from 'dompurify';
 import { getDoc } from '../../../helpers/rich-text.util';
 import { BoardLink, NoteToggle } from '../board-item/tiptap.extension';
+import { NoteTable } from '../board-item/table-tools';
 import { HighlightedCodeBlock, lowlight } from '../board-item/tiptap.service';
 
 /**
@@ -42,7 +42,7 @@ export class NoteRenderService {
     Color.configure({ types: ['textStyle'] }),
     BackgroundColor,
     FontFamily,
-    Table.configure({ resizable: true }),
+    NoteTable,
     TableRow,
     TableHeader,
     TableCell,
@@ -213,7 +213,8 @@ export class NoteRenderService {
       ALLOWED_TAGS: [
         'p', 'span', 'b', 'i', 'u', 'br', 'em', 'strong', 's', 'del',
         'code', 'pre', 'blockquote', 'ul', 'ol', 'li',
-        'table', 'thead', 'tbody', 'tr', 'th', 'td',
+        // colgroup/col carry the column widths.
+        'table', 'colgroup', 'col', 'thead', 'tbody', 'tr', 'th', 'td',
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a',
         'details', 'summary', 'div',
       ],

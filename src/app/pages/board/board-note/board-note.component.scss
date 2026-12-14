@@ -410,6 +410,13 @@
     border-radius: 4px;
     overflow: hidden;
     width: auto;
+    // Narrowing the note shrinks the columns instead of cutting them off.
+    max-width: 100%;
+  }
+
+  // Set column widths win over long words.
+  table[style^='width'] {
+    th, td { overflow-wrap: anywhere; }
   }
 
   th, td {
@@ -418,29 +425,27 @@
     text-align: left;
     color: rgba(255, 255, 255, 0.9);
     position: relative;
-    transition: background-color 150ms ease-out;
-
-    &:hover {
-      border-right-color: rgba(255, 255, 255, 0.3);
-      &::after {
-        content: "";
-        position: absolute;
-        right: -4px;
-        top: 0;
-        bottom: 0;
-        width: 8px;
-        cursor: col-resize;
-      }
-    }
   }
+
+  // Column border under the mouse (editor only, set by the table plugin).
+  .column-resize-handle {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    bottom: 0;
+    right: -2px;
+    width: 4px;
+    background-color: var(--bp-amber);
+    pointer-events: none;
+  }
+
+  .resize-cursor { cursor: col-resize; }
 
   th {
     background-color: rgba(255, 255, 255, 0.06);
     color: var(--bp-mist);
     font-weight: 500;
   }
-
-  td:hover { background-color: rgba(255, 255, 255, 0.05); }
 
   th.selectedCell, td.selectedCell {
     background-color: rgba(26, 167, 185, 0.24);
@@ -459,7 +464,10 @@
   transform: translateX(-50%);
   margin-top: 6px;
   z-index: 5;
-  width: fit-content;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  flex-wrap: wrap;
+  row-gap: 4px;
   padding: 6px 10px;
   border-radius: 12px;
   color: rgba(255, 255, 255, 0.9);
@@ -474,6 +482,23 @@
     background 200ms ease-out,
     box-shadow 200ms ease-out;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+
+  .table-group {
+    display: flex;
+    align-items: center;
+
+    & + .table-group {
+      margin-left: 10px;
+      padding-left: 12px;
+      border-left: 1px solid rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  .table-group-label {
+    margin-right: 4px;
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 0.8rem;
+  }
 
   button {
     padding: 4px 8px;
@@ -510,6 +535,19 @@
     &:active {
       color: var(--bp-amber) !important;
       transform: translateY(0);
+    }
+
+    &.active {
+      color: var(--bp-amber);
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    // Still hoverable, so the tooltip can say what it needs.
+    &:disabled {
+      color: #e6ebf0 !important;
+      opacity: 0.35;
+      cursor: default;
+      transform: none;
     }
   }
 }

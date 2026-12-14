@@ -322,57 +322,72 @@
           <app-svg-icon icon="editor-justify"></app-svg-icon>
         </button>
         <div class="navbar-spacer"></div>
-        <button (click)="tiptap.insertTable(contentEditor)" title="Insert table">
+        <button
+          (click)="tiptap.insertTable(contentEditor)"
+          [disabled]="!!tiptap.table"
+          title="Insert table"
+        >
           <app-svg-icon icon="table"></app-svg-icon>
         </button>
       </div>
 
-      <div class="table-controls" *ngIf="tiptap.isTableActive">
-        <button (click)="tiptap.addColumnBefore(contentEditor)" title="Add column before">
-          <app-svg-icon icon="table-add-column-before"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.addColumnAfter(contentEditor)" title="Add column after">
-          <app-svg-icon icon="table-add-column-after"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.addRowBefore(contentEditor)" title="Add row before">
-          <app-svg-icon icon="table-add-row-before"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.addRowAfter(contentEditor)" title="Add row after">
-          <app-svg-icon icon="table-add-row-after"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.deleteColumn(contentEditor)" title="Delete column">
-          <app-svg-icon icon="table-delete-column"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.deleteRow(contentEditor)" title="Delete row">
-          <app-svg-icon icon="table-delete-row"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.mergeCells(contentEditor)" title="Merge cells">
-          <app-svg-icon icon="table-merge-cells"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.splitCell(contentEditor)" title="Split cell">
-          <app-svg-icon icon="table-split-cell"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.toggleHeaderColumn(contentEditor)" title="Toggle header column">
-          <app-svg-icon icon="table-freeze-column"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.toggleHeaderRow(contentEditor)" title="Toggle header row">
-          <app-svg-icon icon="table-freeze-row"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.toggleHeaderCell(contentEditor)" title="Toggle header cell">
-          <app-svg-icon icon="table-freeze-cell"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.alignTableLeft(contentEditor)" title="Align table left">
-          <app-svg-icon icon="editor-alignleft"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.alignTableCenter(contentEditor)" title="Align table center">
-          <app-svg-icon icon="editor-aligncenter"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.alignTableRight(contentEditor)" title="Align table right">
-          <app-svg-icon icon="editor-alignright"></app-svg-icon>
-        </button>
-        <button (click)="tiptap.deleteTable(contentEditor)" title="Delete table">
-          <app-svg-icon icon="table-delete"></app-svg-icon>
-        </button>
+      <!-- mousedown is cancelled so the caret and the selected cells stay put. -->
+      <div
+        class="table-controls"
+        *ngIf="tiptap.table as table"
+        (mousedown)="$event.preventDefault()"
+      >
+        <div class="table-group" role="group" aria-label="Row">
+          <span class="table-group-label">Row</span>
+          <button (click)="tiptap.addRowBefore(contentEditor)" title="Add row above">
+            <app-svg-icon icon="table-add-row-before"></app-svg-icon>
+          </button>
+          <button (click)="tiptap.addRowAfter(contentEditor)" title="Add row below">
+            <app-svg-icon icon="table-add-row-after"></app-svg-icon>
+          </button>
+          <button (click)="tiptap.deleteRow(contentEditor)" title="Delete row">
+            <app-svg-icon icon="table-delete-row"></app-svg-icon>
+          </button>
+        </div>
+        <div class="table-group" role="group" aria-label="Column">
+          <span class="table-group-label">Column</span>
+          <button (click)="tiptap.addColumnBefore(contentEditor)" title="Add column to the left">
+            <app-svg-icon icon="table-add-column-before"></app-svg-icon>
+          </button>
+          <button (click)="tiptap.addColumnAfter(contentEditor)" title="Add column to the right">
+            <app-svg-icon icon="table-add-column-after"></app-svg-icon>
+          </button>
+          <button (click)="tiptap.deleteColumn(contentEditor)" title="Delete column">
+            <app-svg-icon icon="table-delete-column"></app-svg-icon>
+          </button>
+        </div>
+        <div class="table-group" role="group" aria-label="Cells">
+          <span class="table-group-label">Cells</span>
+          <button (click)="tiptap.mergeCells(contentEditor)" [disabled]="!table.canMerge" title="Merge selected cells (drag across cells to select them)">
+            <app-svg-icon icon="table-merge-cells"></app-svg-icon>
+          </button>
+          <button (click)="tiptap.splitCell(contentEditor)" [disabled]="!table.canSplit" title="Split merged cell">
+            <app-svg-icon icon="table-split-cell"></app-svg-icon>
+          </button>
+        </div>
+        <div class="table-group" role="group" aria-label="Header">
+          <span class="table-group-label">Header</span>
+          <button (click)="tiptap.toggleHeaderRow(contentEditor)" [class.active]="table.headerRow" title="First row is a header">
+            <app-svg-icon icon="table-freeze-row"></app-svg-icon>
+          </button>
+          <button (click)="tiptap.toggleHeaderColumn(contentEditor)" [class.active]="table.headerColumn" title="First column is a header">
+            <app-svg-icon icon="table-freeze-column"></app-svg-icon>
+          </button>
+        </div>
+        <div class="table-group" role="group" aria-label="Table">
+          <span class="table-group-label">Table</span>
+          <button (click)="tiptap.fitTable(contentEditor)" title="Equal columns, full width">
+            <app-svg-icon icon="table-fit"></app-svg-icon>
+          </button>
+          <button (click)="tiptap.deleteTable(contentEditor)" title="Delete table">
+            <app-svg-icon icon="table-delete"></app-svg-icon>
+          </button>
+        </div>
       </div>
 
     </div>
