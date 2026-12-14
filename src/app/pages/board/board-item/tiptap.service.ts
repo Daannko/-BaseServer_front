@@ -41,6 +41,7 @@ import {
 } from '../../../helpers/tiptap/PersistentSelector';
 import type { BoardItem } from './board-item.data';
 import { BoardLink, EmptyLineFontSize, NoteToggle, TabIndent } from './tiptap.extension';
+import { BoardReveal } from './reveal-mark';
 import { BoardLinkService } from '../board-link.service';
 import {
   NoteTable,
@@ -191,6 +192,8 @@ export class TiptapService {
   table: TableInfo | null = null;
   isCodeBlockActive = false;
   isToggleActive = false;
+  /** Caret or selection is in text that shows and hides board elements. */
+  isRevealActive = false;
   currentCodeLanguage = 'plaintext';
   currentFont = '';
   currentSize = '';
@@ -299,6 +302,7 @@ export class TiptapService {
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
 
         BoardLink,
+        BoardReveal,
         ...NoteToggle,
         TabIndent,
         EmptyLineFontSize,
@@ -427,6 +431,7 @@ export class TiptapService {
 
     this.isCodeBlockActive = editor.isActive('codeBlock');
     this.isToggleActive = editor.isActive('details');
+    this.isRevealActive = editor.isActive('boardReveal');
     this.currentCodeLanguage = this.isCodeBlockActive
       ? editor.getAttributes('codeBlock')?.['language'] || 'plaintext'
       : 'plaintext';

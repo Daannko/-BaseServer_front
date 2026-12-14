@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { getSchema, JSONContent } from '@tiptap/core';
 import { DOMSerializer, Node as PMNode, Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 import StarterKit from '@tiptap/starter-kit';
 import { Code } from '@tiptap/extension-code';
 import { TableRow } from '@tiptap/extension-table-row';
@@ -14,6 +15,7 @@ import Color from '@tiptap/extension-color';
 import DOMPurify from 'dompurify';
 import { getDoc } from '../../../helpers/rich-text.util';
 import { BoardLink, NoteToggle } from '../board-item/tiptap.extension';
+import { BoardReveal } from '../board-item/reveal-mark';
 import { NoteTable } from '../board-item/table-tools';
 import { HighlightedCodeBlock, lowlight } from '../board-item/tiptap.service';
 
@@ -48,6 +50,7 @@ export class NoteRenderService {
     TableCell,
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     BoardLink,
+    BoardReveal,
     ...NoteToggle,
   ];
 
@@ -106,6 +109,19 @@ export class NoteRenderService {
       .querySelectorAll('details, [data-type="detailsContent"]')
       .forEach((el) => el.replaceWith(...Array.from(el.childNodes)));
     return doc.body.innerHTML;
+  }
+
+  /** `content` with a mark on the given range, for a note that is not open in
+   *  an editor. */
+  withMark(
+    content: unknown,
+    range: { from: number; to: number },
+    type: string,
+    attrs: object,
+  ): JSONContent {
+    const node = PMNode.fromJSON(this.schema, getDoc(content));
+    const mark = this.schema.marks[type].create(attrs as Record<string, unknown>);
+    return new Transform(node).addMark(range.from, range.to, mark).doc.toJSON();
   }
 
   /** JSON doc → HTML string via the cached schema/serializer (what
@@ -218,7 +234,7 @@ export class NoteRenderService {
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a',
         'details', 'summary', 'div',
       ],
-      ALLOWED_ATTR: ['style', 'href', 'class', 'data-board-link', 'data-font-size', 'data-type', 'colspan', 'rowspan', 'open'],
+      ALLOWED_ATTR: ['style', 'href', 'class', 'data-board-link', 'data-board-reveal', 'data-hidden', 'data-font-size', 'data-type', 'colspan', 'rowspan', 'open'],
       ALLOWED_URI_REGEXP: /^https?:\/\//i,
     });
   }

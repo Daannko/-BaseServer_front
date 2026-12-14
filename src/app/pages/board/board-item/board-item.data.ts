@@ -16,6 +16,10 @@ export class BoardItem {
   /** Near the viewport (small overscan): the component is DISPLAYED.
    *  Also feeds snap candidates and drag peer-outlines. */
   inView = false;
+  /** Hidden by a show/hide text in some note. Set by BoardRevealService. */
+  hidden = false;
+  /** Hidden and not shown see-through either (hover preview, "Show hidden"). */
+  concealed = false;
   /** Within the (much wider) mount range: the component exists in the DOM,
    *  hidden via display:none when not inView — so scrolling it back in is a
    *  style flip, not a component re-creation. */

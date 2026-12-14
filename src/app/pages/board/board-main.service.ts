@@ -398,7 +398,7 @@ export class BoardMainService {
     const viewW = this.vpW / this.zoom;
     const viewH = this.vpH / this.zoom;
 
-    item.inView = this.withinMargin(
+    item.inView = !item.concealed && this.withinMargin(
       item,
       viewW,
       viewH,
@@ -444,6 +444,9 @@ export class BoardMainService {
     );
   }
 
+  /** Called before the camera goes to an element. Set by BoardRevealService. */
+  beforeMoveTo?: (item: BoardItem) => void;
+
   /** Center on the element a board-link points at, if it still exists. */
   navigateToLink(id: string): void {
     const item = this.findItemById(id);
@@ -474,6 +477,7 @@ export class BoardMainService {
   }
 
   moveToItem(item: BoardItem) {
+    this.beforeMoveTo?.(item);
     item.forceToRender = true;
     if (this.cdr && typeof this.cdr.detectChanges === 'function') {
       this.cdr.detectChanges();

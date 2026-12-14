@@ -891,6 +891,8 @@
     </div>
 
     <div class="board-viewport" #viewport>
+      <!-- Before the layers: decides which elements they show. -->
+      <span hidden>{{ reveal.sync() }}</span>
       <!-- Sections always render below notes (separate stacking context) -->
       <div class="sections-layer">
         <ng-container *ngFor="let section of sections; trackBy: trackById">
@@ -898,7 +900,9 @@
             [tile]="section"
             [zoom]="zoom"
             [attr.data-sync]="section.syncState"
-            [style.display]="section.inView || section.forceToRender ? null : 'none'"
+            [style.display]="!section.concealed && (section.inView || section.forceToRender) ? null : 'none'"
+            [class.reveal-ghost]="section.hidden || !!reveal.preview?.items?.has(section)"
+            [class.reveal-preview]="!!reveal.preview?.items?.has(section)"
             (navbarChange)="onNoteNavbarChange($event)"
             (deleteSection)="onDeleteSection(section)"
             *ngIf="isItemVisible(section)"
@@ -913,7 +917,9 @@
             [tile]="item"
             [zoom]="zoom"
             [attr.data-sync]="item.syncState"
-            [style.display]="item.inView || item.forceToRender ? null : 'none'"
+            [style.display]="!item.concealed && (item.inView || item.forceToRender) ? null : 'none'"
+            [class.reveal-ghost]="item.hidden || !!reveal.preview?.items?.has(item)"
+            [class.reveal-preview]="!!reveal.preview?.items?.has(item)"
             (mousedown)="bringToFront(item)"
             (navbarChange)="onNoteNavbarChange($event)"
             (deleteTile)="onDeleteNote(item)"
@@ -956,7 +962,9 @@
             [tile]="image"
             [zoom]="zoom"
             [attr.data-sync]="image.syncState"
-            [style.display]="image.inView || image.forceToRender ? null : 'none'"
+            [style.display]="!image.concealed && (image.inView || image.forceToRender) ? null : 'none'"
+            [class.reveal-ghost]="image.hidden || !!reveal.preview?.items?.has(image)"
+            [class.reveal-preview]="!!reveal.preview?.items?.has(image)"
             (mousedown)="bringToFront(image)"
             (deleteImage)="onDeleteImage(image)"
             *ngIf="isItemVisible(image)"
@@ -972,7 +980,9 @@
             [tile]="drawing"
             [zoom]="zoom"
             [attr.data-sync]="drawing.syncState"
-            [style.display]="drawing.inView || drawing.forceToRender ? null : 'none'"
+            [style.display]="!drawing.concealed && (drawing.inView || drawing.forceToRender) ? null : 'none'"
+            [class.reveal-ghost]="drawing.hidden || !!reveal.preview?.items?.has(drawing)"
+            [class.reveal-preview]="!!reveal.preview?.items?.has(drawing)"
             (mousedown)="bringToFront(drawing)"
             (deleteDrawing)="onDeleteDrawing(drawing)"
             *ngIf="isItemVisible(drawing)"
@@ -1072,6 +1082,40 @@
         [style.height.px]="linkCandidate.height"
         [style.borderWidth.px]="2 / zoom"
       ></div>
+
+      <!-- Elements chosen for a show/hide text; contents of a chosen section are
+           marked too. -->
+      <ng-container *ngIf="reveal.picking as picking">
+        <div
+          *ngFor="let t of picking.picked"
+          class="reveal-outline"
+          [style.left.px]="t.x"
+          [style.top.px]="t.y"
+          [style.width.px]="t.width"
+          [style.height.px]="t.height"
+          [style.borderWidth.px]="3 / zoom"
+        ></div>
+        <div
+          *ngFor="let t of reveal.pickedContents"
+          class="reveal-outline reveal-outline--inside"
+          [style.left.px]="t.x"
+          [style.top.px]="t.y"
+          [style.width.px]="t.width"
+          [style.height.px]="t.height"
+          [style.borderWidth.px]="2 / zoom"
+        ></div>
+      </ng-container>
+
+      <!-- Hovering a show/hide text: lines to the elements it controls. -->
+      <svg class="draw-active" *ngIf="reveal.preview as preview">
+        <g *ngFor="let l of preview.lines" class="reveal-line">
+          <line
+            [attr.x1]="l.x1" [attr.y1]="l.y1" [attr.x2]="l.x2" [attr.y2]="l.y2"
+            [attr.stroke-width]="2 / zoom"
+          />
+          <circle [attr.cx]="l.x2" [attr.cy]="l.y2" [attr.r]="5 / zoom" />
+        </g>
+      </svg>
     </div>
 
     <!-- Screen-space draw capture: covers the whole board so strokes can start
@@ -1340,6 +1384,52 @@
       <div class="link-pick-progress-fill" [style.width.%]="linkEnterProgress * 100"></div>
     </div>
   </div>
+
+  <!-- Choosing what a text shows and hides (top-center banner) -->
+  <div class="link-pick-bar" *ngIf="reveal.picking as picking">
+    <div class="link-pick-row">
+      <span class="link-pick-msg">{{ revealPickMessage }}</span>
+      <button
+        class="link-pick-confirm"
+        type="button"
+        [disabled]="!picking.picked.length && !picking.key"
+        (click)="reveal.confirmPicking()"
+      >
+        {{ picking.picked.length || !picking.key ? 'Done' : 'Remove link' }}
+      </button>
+      <button class="link-pick-cancel" type="button" (click)="reveal.cancelPicking()">
+        Cancel
+      </button>
+    </div>
+    <span class="link-pick-hint">A section brings everything inside it · Enter when done · Esc to cancel</span>
+  </div>
+
+  <!-- Hovering a show/hide text: where its elements are outside the window. -->
+  <ng-container *ngIf="reveal.preview as preview">
+    <div
+      *ngFor="let a of preview.arrows"
+      class="reveal-arrow"
+      [style.left.px]="a.x"
+      [style.top.px]="a.y"
+      [style.transform]="'translate(-50%, -50%) rotate(' + a.angle + 'deg)'"
+    >
+      <app-svg-icon icon="move-right"></app-svg-icon>
+    </div>
+  </ng-container>
+
+  <!-- Hidden elements: see them without opening each text that hides them. -->
+  <button
+    class="reveal-show-all"
+    type="button"
+    *ngIf="reveal.hiddenCount > 0 && !reveal.picking"
+    [class.is-on]="reveal.showAll"
+    [attr.aria-pressed]="reveal.showAll"
+    (click)="reveal.toggleShowAll()"
+    title="Hidden by show/hide text in your notes"
+  >
+    <app-svg-icon [icon]="reveal.showAll ? 'eye' : 'eye-off'"></app-svg-icon>
+    {{ reveal.showAll ? 'Showing' : 'Show' }} {{ reveal.hiddenCount }} hidden
+  </button>
 
   <!-- Delete hold progress bar (top-center under navbar) -->
   <div

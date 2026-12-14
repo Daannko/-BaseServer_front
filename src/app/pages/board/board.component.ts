@@ -2,6 +2,7 @@ import {
   Component,
   ElementRef,
   ViewChild,
+  NgZone,
   OnInit,
   OnDestroy,
   HostListener,
@@ -51,6 +52,8 @@ import { NoteRenderService } from './board-note/note-render.service';
 import { QuizAnswerEditorComponent } from './quiz-answer-editor/quiz-answer-editor.component';
 import type { SafeHtml } from '@angular/platform-browser';
 import { BoardLinkService } from './board-link.service';
+import { BoardRevealService } from './board-reveal.service';
+import { changeMarks, onNewIds } from './board-item/reveal-mark';
 import { BoardPersistenceService } from './board-persistence.service';
 import { SecureStorageService } from '../../service/secure-storage.service';
 import { EditorPrefsService } from './board-editor-prefs.service';
@@ -313,6 +316,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.pendingDeletes.length = 0;
     this.selection.clear();
     this.history.clear();
+    this.reveal.reset();
   }
 
   get isCreateNameValid(): boolean {
@@ -375,6 +379,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     private editorPrefs: EditorPrefsService,
     public debug: BoardDebugService,
     private router: Router,
+    public reveal: BoardRevealService,
+    private ngZone: NgZone,
   ) {
     this.boards$ = this.boardSearchService.boards$;
     this.snapGuides$ = this.snapService.guides$;
@@ -529,12 +535,22 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     const dx = target.x - groupCx;
     const dy = target.y - groupCy;
 
+    // Links between the pasted elements go to the copies, not the originals.
+    const newIds = new Map<string, string>();
+    const copyIds = snaps.map((s) => {
+      const id = globalThis.crypto.randomUUID();
+      newIds.set(s.id, id);
+      if (s.serverId) newIds.set(s.serverId, id);
+      return id;
+    });
+
     const pasted: BoardItem[] = [];
-    for (const s of snaps) {
+    for (const [i, s] of snaps.entries()) {
       // A new element: fresh id, no server copy yet, so the next save creates it.
       const copy = this.itemFromSnapshot({
         ...structuredClone(s),
-        id: globalThis.crypto.randomUUID(),
+        content: changeMarks(s.content, onNewIds(newIds)),
+        id: copyIds[i],
         serverId: undefined,
         x: s.x + dx,
         y: s.y + dy,
@@ -656,6 +672,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     // Load the (empty) new board into view, then drop the imported elements in.
     await this.selectBoard(board.id);
 
+    const newIds = new Map<string, string>();
     for (const snap of data.items as BoardItemSnapshot[]) {
       // Fresh id + no serverId so saveBoard() creates them as new elements.
       const fresh: BoardItemSnapshot = {
@@ -668,15 +685,18 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
         contentUpdated: true,
         nameUpdated: true,
       };
+      newIds.set(snap.id, fresh.id);
+      if (snap.serverId) newIds.set(snap.serverId, fresh.id);
       const item = this.itemFromSnapshot(fresh);
       if (item) this.addRecreated(item);
     }
+    this.reveal.remapIds(newIds);
 
     this.cdr.detectChanges();
     this.mainBoardService.noteComponents = this.noteComponents?.toArray() ?? [];
     await this.saveBoard();
     if (this.notes.length > 0) {
-      this.mainBoardService.centerOnItem(this.notes[0]);
+      this.mainBoardService.centerOnItem(this.firstVisibleNote());
     }
   }
 
@@ -827,7 +847,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
         this.mainBoardService.setCamera(savedView.x, savedView.y);
         this.mainBoardService.updateBoard();
       } else if (this.notes.length > 0) {
-        this.mainBoardService.centerOnItem(this.notes[0]);
+        this.mainBoardService.centerOnItem(this.firstVisibleNote());
       }
       this.viewStateReady = true;
       this.saveViewState();
@@ -892,6 +912,12 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   /** Outlines of every on-screen element not currently being dragged. */
   peerOutlines(): Array<{ x: number; y: number; width: number; height: number }> {
     return this.mainBoardService ? this.mainBoardService.peerOutlines() : [];
+  }
+
+  /** Where the camera starts on a board. */
+  private firstVisibleNote(): BoardNote {
+    this.reveal.sync();
+    return this.notes.find((n) => !n.hidden) ?? this.notes[0];
   }
 
   moveToItem(item: BoardItem) {
@@ -990,6 +1016,13 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   @HostListener('window:keydown', ['$event'])
   onGlobalKeydown(event: KeyboardEvent) {
     const mod = event.ctrlKey || event.metaKey;
+    // So does choosing what a text shows and hides.
+    if (this.reveal.picking && (event.key === 'Escape' || event.key === 'Enter')) {
+      event.preventDefault();
+      if (event.key === 'Enter') this.reveal.confirmPicking();
+      else this.reveal.cancelPicking();
+      return;
+    }
     // Link-picking mode owns Escape (cancel) and Enter-hold (confirm).
     if (this.linkPicking) {
       if (event.key === 'Escape') {
@@ -1171,6 +1204,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     if (result.kind === 'note') {
       this.mainBoardService.moveToItem(result.item);
     } else {
+      this.reveal.show(result.item);
       result.item.forceToRender = true;
       this.mainBoardService.centerOnItem(result.item);
       Promise.resolve().then(() => (result.item.forceToRender = false));
@@ -1285,6 +1319,10 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     const boardEl = this.boardRef?.nativeElement;
     boardEl?.removeEventListener('pointerdown', this.onBoardPointerDownCapture as EventListener, true);
     boardEl?.removeEventListener('click', this.onBoardClickCapture as EventListener, true);
+    boardEl?.removeEventListener('mouseover', this.onBoardHover);
+    boardEl?.removeEventListener('mouseleave', this.onBoardHover);
+    boardEl?.removeEventListener('wheel', this.onBoardHover);
+    this.reveal.reset();
     window.removeEventListener('mousemove', this.trackMouse);
     this.destroy$.next();
     this.destroy$.complete();
@@ -1321,6 +1359,12 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     const boardEl = this.boardRef.nativeElement;
     boardEl.addEventListener('pointerdown', this.onBoardPointerDownCapture as EventListener, true);
     boardEl.addEventListener('click', this.onBoardClickCapture as EventListener, true);
+    // Outside the zone: it fires on every element the mouse crosses.
+    this.ngZone.runOutsideAngular(() => {
+      boardEl.addEventListener('mouseover', this.onBoardHover);
+      boardEl.addEventListener('mouseleave', this.onBoardHover);
+      boardEl.addEventListener('wheel', this.onBoardHover, { passive: true });
+    });
     window.addEventListener('mousemove', this.trackMouse, { passive: true });
 
     // Keep the frustum-cull viewport in sync with the board's real size. Window
@@ -1337,7 +1381,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       this.notes.length > 0 &&
       !(this.selectedBoard && this.loadViewState(this.selectedBoard.id))
     ) {
-      this.mainBoardService.centerOnItem(this.notes[0]);
+      this.mainBoardService.centerOnItem(this.firstVisibleNote());
     }
 
     this.startDurableSaving();
@@ -1586,11 +1630,13 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
             this.boardSearchService.createElement(t, boardId),
           ),
         );
+        const newIds = new Map<string, string>();
         for (let i = 0; i < created.length; i++) {
           const res = created[i];
           const item = toCreate[i];
           if (res.status === 'fulfilled' && res.value) {
             item.serverId = res.value.id;
+            newIds.set(item.id, res.value.id);
             item.saved();
           } else {
             anyFailed = true;
@@ -1601,6 +1647,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
                 : 'Server did not return an id';
           }
         }
+        // Links use the lasting id from now on; step 3 saves the notes changed.
+        this.reveal.remapIds(newIds);
       }
 
       // 3. Update dirty existing elements. Each is isolated.
@@ -1895,6 +1943,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   jumpToSyncItem(item: BoardItem): void {
+    this.reveal.show(item);
     item.forceToRender = true;
     this.mainBoardService.centerOnItem(item);
     Promise.resolve().then(() => (item.forceToRender = false));
@@ -2171,6 +2220,17 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const item = this.itemById(this.findItemHost(ev)?.getAttribute('data-item-id') ?? null);
 
+    // Choosing what a text shows and hides; empty space still pans.
+    if (this.reveal.picking) {
+      if (item) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.reveal.togglePick(item);
+        this.cdr.detectChanges();
+      }
+      return;
+    }
+
     if (ev.ctrlKey || ev.metaKey) {
       if (!item) return;
       ev.preventDefault();
@@ -2354,8 +2414,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private onBoardClickCapture = (ev: MouseEvent): void => {
     if (this.drawMode) return;
-    // While picking a link target, swallow clicks so notes don't focus/edit.
-    if (this.linkPicking) {
+    // While picking elements, swallow clicks so notes don't focus/edit.
+    if (this.linkPicking || this.reveal.picking) {
       if (this.findItemHost(ev)) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -2368,6 +2428,26 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     ev.preventDefault();
     ev.stopPropagation();
   };
+
+  // ── Text that shows and hides elements ─────────────────────────────────────
+
+  private onBoardHover = (ev: MouseEvent): void => {
+    // A pressed button means selecting text, dragging or panning; the wheel
+    // moves everything, so it ends a preview too.
+    const target = ev.type === 'mouseover' && !ev.buttons ? (ev.target as Element) : null;
+    const el = target?.closest?.('[data-board-reveal]') as HTMLElement | null | undefined;
+    const host = el?.closest('app-board-note');
+    const note = this.itemById(host?.getAttribute('data-item-id') ?? null);
+    if (this.reveal.hover(note, el ?? null)) this.ngZone.run(() => this.cdr.detectChanges());
+  };
+
+  get revealPickMessage(): string {
+    const p = this.reveal.picking;
+    if (!p) return '';
+    if (!p.picked.length) return `Click the notes, images or sections that “${p.label}” shows and hides`;
+    const n = p.picked.length + this.reveal.pickedContents.length;
+    return `“${p.label}” shows and hides ${n} ${n === 1 ? 'item' : 'items'}`;
+  }
 
   // ── Board-link picking actions ─────────────────────────────────────────────
 

@@ -274,6 +274,16 @@
         >
           <app-svg-icon icon="editor-link"></app-svg-icon>
         </button>
+        <button
+          class="board-link-button"
+          [class.active]="tiptap.isRevealActive"
+          [disabled]="!tiptap.hasActiveSelection && !tiptap.isRevealActive"
+          (mousedown)="$event.preventDefault()"
+          (click)="pickRevealItems()"
+          title="Show and hide notes or images by clicking this text (select text first)"
+        >
+          <app-svg-icon icon="eye"></app-svg-icon>
+        </button>
         <div class="navbar-spacer"></div>
         <button (click)="tiptap.toggleQuote(contentEditor)" title="Quote">
           <app-svg-icon icon="editor-quote"></app-svg-icon>

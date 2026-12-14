@@ -26,8 +26,11 @@ import { ItemRect, ItemResizeDirective } from '../board-item/item.resize.directi
 import { ItemMoveDirective, Position } from '../board-item/item.move.directive';
 import { TiptapService } from '../board-item/tiptap.service';
 import { tableMenu } from '../board-item/table-menu';
+import { Reveal, revealKey } from '../board-item/reveal-mark';
 import { selectCellAt } from '../board-item/table-tools';
 import { BoardMainService } from '../board-main.service';
+import { BoardRevealService } from '../board-reveal.service';
+import type { ContextMenuItem } from '../../common/context-menu/context-menu.component';
 import { BoardSnapService } from '../board-snap.service';
 import { BoardHistoryService } from '../board-history.service';
 import { BoardSelectionService } from '../board-selection.service';
@@ -147,7 +150,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     let tl = false, tr = false, br = false, bl = false;
     const items = [...this.main.notes, ...this.main.sections, ...this.main.images];
     for (const o of items) {
-      if (o.id === a.id) continue;
+      if (o.id === a.id || o.hidden) continue;
       const oL = o.x, oR = o.x + o.width, oT = o.y, oB = o.y + o.height;
       const coversY = (y: number) => oT <= y + eps && oB >= y - eps;
       const coversX = (x: number) => oL <= x + eps && oR >= x - eps;
@@ -275,6 +278,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     public debug: BoardDebugService,
     private noteRender: NoteRenderService,
     private editorPrefs: EditorPrefsService,
+    private reveal: BoardRevealService,
     private cdr: ChangeDetectorRef,
   ) {
     // OnPush escape hatch: peer-driven changes (another element's drag moving
@@ -388,9 +392,10 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     // instead of one per note.
   }
 
-  /** Click on the static note body: follow a board-link, show or hide a toggle,
-   *  else enter edit mode. */
+  /** Click on the static note body: show or hide board elements, follow a
+   *  board-link, show or hide a toggle, else enter edit mode. */
   onStaticClick(e: MouseEvent): void {
+    if (this.clickReveal(e)) return;
     const path = (e.composedPath?.() ?? []) as EventTarget[];
     const linkEl = path.find(
       (p): p is HTMLElement =>
@@ -418,27 +423,88 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     this.enterEditMode(e);
   }
 
-  /** Double click on a toggle line edits it. The first click re-renders the note
-   *  and replaces the line, so the browser sends no dblclick: use the second press. */
+  /** Switch the elements controlled by the clicked text, if it is such text. */
+  private clickReveal(e: MouseEvent): boolean {
+    const key = revealKeyAt(e);
+    if (key === null || !this.reveal.toggle(this.tile, key)) return false;
+    e.preventDefault();
+    return true;
+  }
+
+  /** Double click on a toggle line or show/hide text edits it. The first click
+   *  re-renders the note and replaces the line, so the browser sends no dblclick:
+   *  use the second press. */
   onStaticMouseDown(e: MouseEvent): void {
-    if (e.detail === 2 && (e.target as HTMLElement).closest('summary')) {
+    if (e.detail === 2 && (e.target as HTMLElement).closest('summary, [data-board-reveal]')) {
       e.preventDefault();
       this.enterEditMode(e);
     }
   }
 
-  /** Right click on a table: its menu, for the clicked cell or, when that is
-   *  one of the selected cells, for all of them. Elsewhere the event goes on to
-   *  the board. */
+  /** Right click on show/hide text or a table: their menu. A table's is for the
+   *  clicked cell or, when that is one of the selected cells, for all of them.
+   *  Elsewhere the event goes on to the board. */
   onBodyContextMenu(e: MouseEvent): void {
-    if (this.main.drawMode) return;
-    if (!(e.target as HTMLElement).closest('table')) return;
+    if (this.main.drawMode || this.reveal.picking) return;
+    const key = revealKeyAt(e);
+    const inTable = !!(e.target as HTMLElement).closest('table');
+    if (key === null && !inTable) return;
     e.preventDefault();
     e.stopPropagation();
-    this.enterEditMode(e);
+    const items = key === null ? [] : this.revealMenu(key);
+    if (inTable) {
+      this.enterEditMode(e);
+      const editor = this.tiptap.contentEditor;
+      if (editor && selectCellAt(editor.view, e)) {
+        const [first, ...rest] = tableMenu(editor);
+        items.push({ ...first, separator: items.length > 0 }, ...rest);
+      }
+    }
+    if (items.length) this.main.openMenu(e, items);
+  }
+
+  private revealMenu(key: string): ContextMenuItem[] {
+    const { open, targets } = this.reveal.state(this.tile, key);
+    return [
+      {
+        label: open ? 'Hide items' : 'Show items',
+        icon: open ? 'eye-off' : 'eye',
+        disabled: !targets.length,
+        action: () => this.reveal.toggle(this.tile, key),
+      },
+      {
+        label: 'Choose items',
+        icon: 'pick-items',
+        action: () => {
+          this.exitEditMode();
+          this.reveal.pickAgain(this.tile, key);
+        },
+      },
+      {
+        label: 'Remove show/hide link',
+        icon: 'close-x',
+        action: () => this.reveal.remove(this.tile, key),
+      },
+    ];
+  }
+
+  /** Toolbar: choose what the selected text shows and hides. In text that
+   *  already does, change its choice. */
+  pickRevealItems(): void {
     const editor = this.tiptap.contentEditor;
-    if (!editor || !selectCellAt(editor.view, e)) return;
-    this.main.openMenu(e, tableMenu(editor));
+    if (!editor) return;
+    let { from, to } = editor.state.selection;
+    const key = editor.isActive('boardReveal')
+      ? revealKey(editor.getAttributes('boardReveal') as Reveal)
+      : null;
+    const label = editor.state.doc.textBetween(from, to, ' ');
+    // A double click also selects the space after the word.
+    from += label.length - label.trimStart().length;
+    to -= label.length - label.trimEnd().length;
+    // The editor closes when the user clicks elsewhere, so finish with it first.
+    this.exitEditMode();
+    if (key !== null) this.reveal.pickAgain(this.tile, key);
+    else if (label.trim()) this.reveal.pickForText(this.tile, { from, to }, label);
   }
 
   /** Mount a live tiptap editor on this note and focus it. No-op if already
@@ -495,6 +561,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     this.removeDocumentMouseUp = undefined;
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
+    this.reveal.editors.delete(this.tile.id);
     this.tiptap.destroyEditors();
     this.isEditing = false;
     this.isFocused = false;
@@ -514,12 +581,19 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
       tile: this.tile,
       contentElement: this.contentElement.nativeElement,
     });
+    if (this.tiptap.contentEditor) {
+      this.reveal.editors.set(this.tile.id, this.tiptap.contentEditor);
+    }
     this.editInitialJson = JSON.stringify(
       this.tiptap.contentEditor?.getJSON() ?? null,
     );
 
     const contentRoot = this.contentElement.nativeElement as HTMLElement;
     contentRoot.addEventListener('click', (e: MouseEvent) => {
+      // A drag that selects text, or a double click, is for editing it.
+      if (e.detail === 1 && this.tiptap.contentEditor?.state.selection.empty && this.clickReveal(e)) {
+        return;
+      }
       // Clicking board-linked text jumps the camera to its target element.
       const path = (e.composedPath?.() ?? []) as EventTarget[];
       const linkEl = path.find(
@@ -641,6 +715,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     clearTimeout(this.deleteConfirmTimeout);
     this.removeDocumentMouseUp?.();
     this.resizeObserver?.disconnect();
+    if (this.isEditing) this.reveal.editors.delete(this.tile.id);
     this.tiptap.destroyEditors();
   }
 
@@ -678,6 +753,12 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     if (this.gestureBefore) { this.history.pushRect(this.tile, this.gestureBefore); this.gestureBefore = null; }
   }
 
+}
+
+/** Key of the show/hide text under the mouse, or null. */
+function revealKeyAt(e: MouseEvent): string | null {
+  const el = (e.target as HTMLElement).closest?.('[data-board-reveal]');
+  return el?.getAttribute('data-board-reveal') || null;
 }
 
 /** True when focus is in a text field / rich-text editor, so Delete/Backspace

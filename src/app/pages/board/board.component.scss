@@ -153,6 +153,74 @@
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.18);
 }
 
+/* Show/hide text: what it controls, while choosing and while hovering. */
+.reveal-ghost {
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+
+  &:not(.reveal-preview):hover { opacity: 0.85; }
+}
+
+/* A see-through element over the hovered text must not end the hover. */
+::ng-deep .reveal-preview,
+::ng-deep .reveal-preview * { pointer-events: none !important; }
+
+.reveal-outline {
+  position: absolute;
+  z-index: 400;
+  pointer-events: none;
+  border: solid var(--bp-amber, #f0a36b);
+  border-radius: 8px;
+
+  &--inside { border-style: dashed; opacity: 0.7; }
+}
+
+.reveal-line {
+  stroke: var(--bp-amber, #f0a36b);
+  fill: var(--bp-amber, #f0a36b);
+  opacity: 0.8;
+}
+
+.reveal-arrow {
+  position: fixed;
+  z-index: 1001;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: var(--bp-amber, #f0a36b);
+  color: #1b1210;
+
+  app-svg-icon { width: 20px; height: 20px; }
+}
+
+.reveal-show-all {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--bp-border, rgba(255, 255, 255, 0.15));
+  background: var(--bp-surface-hi, rgba(28, 28, 32, 0.95));
+  color: var(--bp-text, #eee);
+  font-size: 0.82rem;
+  cursor: pointer;
+
+  app-svg-icon { width: 18px; height: 18px; }
+
+  &:hover,
+  &.is-on {
+    border-color: var(--bp-amber-border, rgba(240, 150, 90, 0.5));
+    color: var(--bp-amber, #f0a36b);
+  }
+}
+
 .save-indicator {
   position: fixed;
   top: calc(4rem + 12px);

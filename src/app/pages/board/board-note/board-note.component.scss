@@ -190,6 +190,19 @@
   }
 }
 
+// Text that shows and hides board elements: dashed while they are hidden.
+::ng-deep .content-editor .board-reveal {
+  color: var(--bp-amber, #f0a36b);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &[data-hidden] {
+    text-decoration-style: dashed;
+  }
+}
+
 // Perf-debug plain-text fallback (rich-text editor disabled): render the note's
 // text statically with the same base font size, no ProseMirror.
 .content-editor.is-static {
