@@ -1417,20 +1417,6 @@
     </div>
   </ng-container>
 
-  <!-- Hidden elements: see them without opening each text that hides them. -->
-  <button
-    class="reveal-show-all"
-    type="button"
-    *ngIf="reveal.hiddenCount > 0 && !reveal.picking"
-    [class.is-on]="reveal.showAll"
-    [attr.aria-pressed]="reveal.showAll"
-    (click)="reveal.toggleShowAll()"
-    title="Hidden by show/hide text in your notes"
-  >
-    <app-svg-icon [icon]="reveal.showAll ? 'eye' : 'eye-off'"></app-svg-icon>
-    {{ reveal.showAll ? 'Showing' : 'Show' }} {{ reveal.hiddenCount }} hidden
-  </button>
-
   <!-- Delete hold progress bar (top-center under navbar) -->
   <div
     class="delete-hold-bar"

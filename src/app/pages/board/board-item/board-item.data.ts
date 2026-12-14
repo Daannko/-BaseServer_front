@@ -18,7 +18,7 @@ export class BoardItem {
   inView = false;
   /** Hidden by a show/hide text in some note. Set by BoardRevealService. */
   hidden = false;
-  /** Hidden and not shown see-through either (hover preview, "Show hidden"). */
+  /** Hidden and not shown see-through either (hover preview, choosing items). */
   concealed = false;
   /** Within the (much wider) mount range: the component exists in the DOM,
    *  hidden via display:none when not inView — so scrolling it back in is a

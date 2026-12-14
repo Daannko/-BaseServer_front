@@ -45,11 +45,8 @@ interface Preview {
  */
 @Injectable({ providedIn: 'root' })
 export class BoardRevealService {
-  /** "Show hidden items": they appear see-through and can be edited. */
-  showAll = false;
   picking: Picking | null = null;
   preview: Preview | null = null;
-  hiddenCount = 0;
 
   /** Open note editors by item id; the editor owns the content of its note. */
   readonly editors = new Map<string, Editor>();
@@ -83,19 +80,14 @@ export class BoardRevealService {
     for (const note of this.main.notes) {
       for (const reveal of this.reveals(note)) reveal.hidden.forEach((id) => hidden.add(id));
     }
-    const visible = this.showAll || !!this.picking;
-    let count = 0;
     for (const item of this.items) {
       item.hidden =
         hidden.size > 0 && (hidden.has(item.id) || (!!item.serverId && hidden.has(item.serverId)));
-      item.concealed = item.hidden && !visible && !this.preview?.items.has(item);
-      if (item.hidden) count++;
+      item.concealed = item.hidden && !this.picking && !this.preview?.items.has(item);
     }
-    this.hiddenCount = count;
   }
 
   reset(): void {
-    this.showAll = false;
     this.picking = null;
     this.preview = null;
     this.mutedId = null;
@@ -182,11 +174,6 @@ export class BoardRevealService {
   remove(note: BoardItem, key: string): void {
     this.change(note, (r) => (revealKey(r) === key ? null : r));
     this.preview = null;
-    this.refresh();
-  }
-
-  toggleShowAll(): void {
-    this.showAll = !this.showAll;
     this.refresh();
   }
 
