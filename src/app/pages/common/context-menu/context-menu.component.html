@@ -59,6 +59,7 @@
     [class.is-open]="openItem === item"
     (click)="onItemClick(item)"
   >
+    <app-svg-icon *ngIf="item.icon" class="icon" [icon]="item.icon"></app-svg-icon>
     <span class="label">{{ item.label }}</span>
     <span class="shortcut" *ngIf="item.shortcut">{{ item.shortcut }}</span>
     <span class="check" *ngIf="item.checked">&#10003;</span>

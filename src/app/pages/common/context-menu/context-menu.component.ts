@@ -9,10 +9,13 @@ import {
   Output,
   ViewChild,
 } from '@angular/core';
+import { SvgIconComponent } from '../../../helpers/svg-icon/svg-icon.component';
 
 export type ContextMenuItem = {
   id?: string;
   label: string;
+  /** Name of an app-svg-icon. */
+  icon?: string;
   shortcut?: string;
   disabled?: boolean;
   danger?: boolean;
@@ -32,7 +35,7 @@ const EDGE = 8;
 @Component({
   selector: 'app-context-menu',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, SvgIconComponent],
   templateUrl: './context-menu.component.html',
   styleUrls: ['./context-menu.component.css'],
 })
