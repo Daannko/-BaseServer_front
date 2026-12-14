@@ -49,7 +49,8 @@
   user-select: none;
 }
 
-.context-menu-item:hover {
+.context-menu-item:hover,
+.context-menu-item.is-open {
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -60,6 +61,7 @@
 .context-menu-item:disabled {
   opacity: 0.45;
   cursor: default;
+  background: transparent;
 }
 
 .context-menu-item.is-danger {
@@ -86,4 +88,36 @@
 .context-menu-empty {
   padding: 10px;
   color: rgba(233, 238, 245, 0.65);
+}
+
+.context-menu-row {
+  position: relative;
+}
+
+.context-menu-row.has-separator {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.context-menu-sub {
+  position: absolute;
+  left: 100%;
+  top: -6px;
+  min-width: 180px;
+}
+
+.check {
+  margin-left: 14px;
+  color: var(--bp-amber);
+}
+
+.chevron {
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 14px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  opacity: 0.65;
 }

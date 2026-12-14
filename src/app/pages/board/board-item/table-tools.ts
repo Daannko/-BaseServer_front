@@ -1,10 +1,13 @@
 import type { Editor } from '@tiptap/core';
 import { Table } from '@tiptap/extension-table';
+import { Fragment } from '@tiptap/pm/model';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import {
+  CellSelection,
   TableMap,
+  cellAround,
   columnResizingPluginKey,
   isInTable,
   selectedRect,
@@ -148,6 +151,202 @@ export function fitTable(editor: Editor): void {
     .run();
 }
 
+/** Rows and columns the selection covers; 1 and 1 for a caret. */
+export function selectionSize(editor: Editor): { rows: number; cols: number } {
+  const { top, bottom, left, right } = selectedRect(editor.state);
+  return { rows: bottom - top, cols: right - left };
+}
+
+/**
+ * Which of the actions below make sense here. The header row and column stay
+ * first, so nothing moves past them. A merged cell that sticks out of the rows
+ * or columns involved blocks the action: half a merged cell can't move.
+ */
+export function tableCan(editor: Editor) {
+  const { top, bottom, left, right, table, map } = selectedRect(editor.state);
+  const { headerRow, headerColumn } = headersOf(table, map);
+  const firstRow = headerRow ? 1 : 0;
+  const firstCol = headerColumn ? 1 : 0;
+  const rowCuts = (...at: number[]) => at.every((i) => isClean(map, 'row', i));
+  const colCuts = (...at: number[]) => at.every((i) => isClean(map, 'column', i));
+  const bodyCuts = Array.from({ length: map.height - firstRow }, (_, i) => i + firstRow);
+  return {
+    moveUp: top > firstRow && rowCuts(top - 1, top, bottom),
+    moveDown: top >= firstRow && bottom < map.height && rowCuts(top, bottom, bottom + 1),
+    moveLeft: left > firstCol && colCuts(left - 1, left, right),
+    moveRight: left >= firstCol && right < map.width && colCuts(left, right, right + 1),
+    duplicateRow: rowCuts(top, bottom),
+    duplicateColumn: colCuts(left, right),
+    sort: map.height - firstRow > 1 && rowCuts(...bodyCuts),
+  };
+}
+
+type Axis = 'row' | 'column';
+
+/** Move the selected rows or columns one place. */
+export function move(editor: Editor, axis: Axis, by: 1 | -1): void {
+  const rect = selectedRect(editor.state);
+  const [from, to, size] =
+    axis === 'row'
+      ? [rect.top, rect.bottom, rect.map.height]
+      : [rect.left, rect.right, rect.map.width];
+  const order = range(0, size);
+  order.splice(from + by, 0, ...order.splice(from, to - from));
+  rearrange(editor, axis, order, from + by);
+}
+
+/** Copy the selected rows or columns right after themselves. */
+export function duplicate(editor: Editor, axis: Axis): void {
+  const { top, bottom, left, right, map } = selectedRect(editor.state);
+  const [from, to, size] = axis === 'row' ? [top, bottom, map.height] : [left, right, map.width];
+  rearrange(editor, axis, [...range(0, to), ...range(from, size)], to);
+}
+
+/** Sort the rows by the column of the caret. The header row stays, empty cells
+ *  go last, and cells holding plain numbers compare as numbers. */
+export function sortRows(editor: Editor, direction: 1 | -1): void {
+  const { left, top, table, map } = selectedRect(editor.state);
+  const first = headersOf(table, map).headerRow ? 1 : 0;
+  const text = (row: number) =>
+    table.nodeAt(map.map[row * map.width + left])?.textContent.trim() ?? '';
+  const body = range(first, map.height).sort((a, b) => {
+    const [x, y] = [text(a), text(b)];
+    if (!x || !y) return x ? -1 : y ? 1 : 0;
+    return direction * compareText(x, y);
+  });
+  rearrange(editor, 'row', [...range(0, first), ...body], top < first ? top : first + body.indexOf(top));
+}
+
+/** Empty the selected cells, or the cell of the caret. */
+export function clearCells(editor: Editor): void {
+  const rect = selectedRect(editor.state);
+  const { table, map, tableStart } = rect;
+  editor
+    .chain()
+    .focus(undefined, { scrollIntoView: false })
+    .command(({ tr }) => {
+      // Back to front, so earlier positions stay valid.
+      for (const pos of map.cellsInRect(rect).sort((a, b) => b - a)) {
+        const cell = table.nodeAt(pos)!;
+        const start = tableStart + pos + 1;
+        tr.replaceWith(
+          start,
+          start + cell.content.size,
+          cell.type.createAndFill()!.content,
+        );
+      }
+      caretToCell(tr, tableStart - 1, rect.top, rect.left);
+      return true;
+    })
+    .run();
+}
+
+/** Caret to the cell under the pointer, unless it is in the selection already.
+ *  False when the pointer is not over a cell. */
+export function selectCellAt(view: EditorView, event: MouseEvent): boolean {
+  const el = document.elementFromPoint(event.clientX, event.clientY)?.closest('td, th');
+  if (!el || !view.dom.contains(el)) return false;
+  const { doc, selection } = view.state;
+  const cell = cellAround(doc.resolve(view.posAtDOM(el, 0)));
+  if (!cell) return false;
+  if (isCellSelected(view.state, cell.pos)) return true;
+
+  const inside = (pos: number) => cellAround(doc.resolve(pos))?.pos === cell.pos;
+  if (selection instanceof TextSelection && inside(selection.from) && inside(selection.to)) {
+    return true;
+  }
+  const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+  const $pos = doc.resolve(at !== undefined && inside(at) ? at : cell.pos + 1);
+  view.dispatch(view.state.tr.setSelection(TextSelection.near($pos)));
+  return true;
+}
+
+function isCellSelected(state: EditorState, cellPos: number): boolean {
+  let found = false;
+  if (state.selection instanceof CellSelection) {
+    state.selection.forEachCell((_cell, pos) => (found ||= pos === cellPos));
+  }
+  return found;
+}
+
+/** Rebuild the table with its rows or columns in `order` (old indexes, where a
+ *  repeated one makes a copy), then put the caret in row or column `caret`. */
+function rearrange(editor: Editor, axis: Axis, order: number[], caret: number): void {
+  const { top, left, table, map, tableStart } = selectedRect(editor.state);
+  const tablePos = tableStart - 1;
+  const headers = headersOf(table, map);
+  const size = axis === 'row' ? map.height : map.width;
+  const grows = order.length > size;
+  const measured = grows && axis === 'column' ? measureTable(editor.view, tablePos) : null;
+
+  const rows =
+    axis === 'row'
+      ? order.map((row) => table.child(row))
+      : range(0, map.height).map((row) =>
+          table.child(row).copy(
+            Fragment.from(
+              order.flatMap((col) => {
+                const pos = map.map[row * map.width + col];
+                const rect = map.findCell(pos);
+                // A merged cell is listed once, at its top left.
+                return rect.top === row && rect.left === col ? [table.nodeAt(pos)!] : [];
+              }),
+            ),
+          ),
+        );
+
+  editor
+    .chain()
+    .focus(undefined, { scrollIntoView: false })
+    .command(({ tr }) => {
+      tr.replaceWith(tableStart, tableStart + table.content.size, rows);
+      if (measured) {
+        const widths = order.map((col) => measured.widths[col]);
+        const room = Math.max(sum(measured.widths), measured.available);
+        const scale = Math.min(1, room / sum(widths));
+        setColumnWidths(tr, tablePos, widths.map((w) => w * scale));
+      }
+      // The copy of a header row or column is a normal one.
+      if (grows) {
+        setHeaders(tr, tablePos, headers, (row, col) => {
+          const index = axis === 'row' ? row : col;
+          return index >= caret && order[index] === 0;
+        });
+      }
+      return caretToCell(
+        tr,
+        tablePos,
+        axis === 'row' ? caret : top,
+        axis === 'row' ? left : caret,
+      );
+    })
+    .run();
+}
+
+/** No merged cell crosses the line before row or column `index`. */
+function isClean(map: TableMap, axis: Axis, index: number): boolean {
+  const { width, height } = map;
+  if (index <= 0 || index >= (axis === 'row' ? height : width)) return true;
+  return axis === 'row'
+    ? range(0, width).every((col) => map.map[index * width + col] !== map.map[(index - 1) * width + col])
+    : range(0, height).every((row) => map.map[row * width + index] !== map.map[row * width + index - 1]);
+}
+
+function compareText(a: string, b: string): number {
+  const [x, y] = [toNumber(a), toNumber(b)];
+  if (!isNaN(x) && !isNaN(y)) return x - y;
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+/** "1 200,50" and "15%" count as numbers too. */
+function toNumber(text: string): number {
+  return Number(text.replace(/\s/g, '').replace(',', '.').replace(/%$/, ''));
+}
+
+function range(from: number, to: number): number[] {
+  return Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
+}
+
 /**
  * Table with its own column dragging. The stock one changes a single column, so
  * the table grows out of the note, and ignores the board zoom, so the border
@@ -162,7 +361,8 @@ export const NoteTable = Table.extend({
       new Plugin({
         props: {
           handleDOMEvents: {
-            mousedown: (view, event) => startColumnDrag(view, event),
+            mousedown: (view, event) =>
+              keepCellsOnRightClick(view, event) || startColumnDrag(view, event),
           },
         },
       }),
@@ -170,6 +370,17 @@ export const NoteTable = Table.extend({
     ];
   },
 }).configure({ resizable: true });
+
+/** A right click on selected cells is for their menu. Left to the browser it
+ *  would put the caret in one cell and drop the selection. */
+function keepCellsOnRightClick(view: EditorView, event: MouseEvent): boolean {
+  if (event.button !== 2) return false;
+  const el = (event.target as HTMLElement).closest('td, th');
+  const cell = el && cellAround(view.state.doc.resolve(view.posAtDOM(el, 0)));
+  if (!cell || !isCellSelected(view.state, cell.pos)) return false;
+  event.preventDefault();
+  return true;
+}
 
 function startColumnDrag(view: EditorView, event: MouseEvent): boolean {
   const handle = columnResizingPluginKey.getState(view.state)?.activeHandle ?? -1;

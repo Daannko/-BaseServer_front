@@ -1243,7 +1243,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.ctxMenu.x = req.clientX;
         this.ctxMenu.y = req.clientY;
-        this.ctxMenu.items = [
+        this.ctxMenu.items = req.items ?? [
           { id: 'create-note', label: 'Create note here' },
           { id: 'create-section', label: 'Create section here' },
           { id: 'save', label: 'Save board', shortcut: 'Ctrl+S' },
@@ -3971,6 +3971,10 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   onContextMenuItem(item: ContextMenuItem) {
     this.closeContextMenu();
+    if (item.action) {
+      item.action();
+      return;
+    }
 
     switch (item.id) {
       case 'save':

@@ -139,7 +139,11 @@
     (moveStart)="onMoveStart()"
     (moveEnd)="onMoveEnd()"
   >
-    <div class="note-body" (pointerdown)="$event.stopPropagation()">
+    <div
+      class="note-body"
+      (pointerdown)="$event.stopPropagation()"
+      (contextmenu)="onBodyContextMenu($event)"
+    >
       <!-- Live editor: mounted only while this note is being edited. -->
       <div *ngIf="isEditing" #contentElement class="content-editor"></div>
 

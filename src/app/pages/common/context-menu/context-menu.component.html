@@ -1,30 +1,67 @@
+<!-- Presses on the menu are cancelled, so text being edited keeps its caret. -->
 <div
   class="context-menu-backdrop"
   *ngIf="visible"
-  (mousedown)="close()"
+  (mousedown)="$event.preventDefault(); $event.stopPropagation(); close()"
   (contextmenu)="$event.preventDefault(); close()"
 ></div>
 
 <div
+  #menu
   class="context-menu"
   *ngIf="visible"
   role="menu"
-  [style.left.px]="x"
-  [style.top.px]="y"
-  (mousedown)="$event.stopPropagation()"
+  (mousedown)="$event.preventDefault(); $event.stopPropagation()"
   (contextmenu)="$event.preventDefault()"
 >
+  <div
+    class="context-menu-row"
+    *ngFor="let item of items; trackBy: trackByLabel"
+    [class.has-separator]="item.separator"
+    (mouseenter)="onRowEnter(item)"
+  >
+    <ng-container
+      [ngTemplateOutlet]="entry"
+      [ngTemplateOutletContext]="{ $implicit: item }"
+    ></ng-container>
+
+    <div
+      #submenu
+      class="context-menu context-menu-sub"
+      role="menu"
+      *ngIf="openItem === item"
+    >
+      <div
+        class="context-menu-row"
+        *ngFor="let child of item.children; trackBy: trackByLabel"
+        [class.has-separator]="child.separator"
+      >
+        <ng-container
+          [ngTemplateOutlet]="entry"
+          [ngTemplateOutletContext]="{ $implicit: child }"
+        ></ng-container>
+      </div>
+    </div>
+  </div>
+
+  <div class="context-menu-empty" *ngIf="items.length === 0">No actions</div>
+</div>
+
+<ng-template #entry let-item>
   <button
     class="context-menu-item"
     type="button"
-    *ngFor="let item of items; trackBy: trackByLabel"
+    [attr.role]="item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'"
+    [attr.aria-checked]="item.checked"
+    [attr.aria-haspopup]="item.children ? 'menu' : null"
     [disabled]="item.disabled"
     [class.is-danger]="item.danger"
+    [class.is-open]="openItem === item"
     (click)="onItemClick(item)"
   >
     <span class="label">{{ item.label }}</span>
     <span class="shortcut" *ngIf="item.shortcut">{{ item.shortcut }}</span>
+    <span class="check" *ngIf="item.checked">&#10003;</span>
+    <span class="chevron" *ngIf="item.children"></span>
   </button>
-
-  <div class="context-menu-empty" *ngIf="items.length === 0">No actions</div>
-</div>
+</ng-template>

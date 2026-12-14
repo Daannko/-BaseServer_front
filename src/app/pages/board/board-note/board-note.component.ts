@@ -25,6 +25,8 @@ import { ColorPaletteComponent, DEFAULT_PALETTE_COLORS } from '../../common/colo
 import { ItemRect, ItemResizeDirective } from '../board-item/item.resize.directive';
 import { ItemMoveDirective, Position } from '../board-item/item.move.directive';
 import { TiptapService } from '../board-item/tiptap.service';
+import { tableMenu } from '../board-item/table-menu';
+import { selectCellAt } from '../board-item/table-tools';
 import { BoardMainService } from '../board-main.service';
 import { BoardSnapService } from '../board-snap.service';
 import { BoardHistoryService } from '../board-history.service';
@@ -423,6 +425,20 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
       e.preventDefault();
       this.enterEditMode(e);
     }
+  }
+
+  /** Right click on a table: its menu, for the clicked cell or, when that is
+   *  one of the selected cells, for all of them. Elsewhere the event goes on to
+   *  the board. */
+  onBodyContextMenu(e: MouseEvent): void {
+    if (this.main.drawMode) return;
+    if (!(e.target as HTMLElement).closest('table')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.enterEditMode(e);
+    const editor = this.tiptap.contentEditor;
+    if (!editor || !selectCellAt(editor.view, e)) return;
+    this.main.openMenu(e, tableMenu(editor));
   }
 
   /** Mount a live tiptap editor on this note and focus it. No-op if already

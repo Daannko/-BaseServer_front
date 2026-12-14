@@ -2,12 +2,15 @@ import { ElementRef, Injectable, NgZone } from '@angular/core';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { BoardItem } from './board-item/board-item.data';
 import { BoardDebugService } from './board-debug.service';
+import type { ContextMenuItem } from '../common/context-menu/context-menu.component';
 
 export type BoardContextMenuRequest = {
   clientX: number;
   clientY: number;
   worldX: number;
   worldY: number;
+  /** Set when a board element opens its own menu instead of the board's. */
+  items?: ContextMenuItem[];
 };
 
 @Injectable({ providedIn: 'root' })
@@ -619,6 +622,17 @@ export class BoardMainService {
     window.addEventListener('resize', () => {
       this.refreshViewportSize();
       this.cameraSubject.next({ x: this._camX, y: this._camY });
+    });
+  }
+
+  /** Open the board's context menu at the pointer with an element's own items. */
+  openMenu(ev: MouseEvent, items: ContextMenuItem[]) {
+    this.contextMenuSubject.next({
+      clientX: ev.clientX,
+      clientY: ev.clientY,
+      worldX: 0,
+      worldY: 0,
+      items,
     });
   }
 
