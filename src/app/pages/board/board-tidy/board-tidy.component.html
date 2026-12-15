@@ -1,0 +1,60 @@
+<section class="tidy" role="dialog" aria-label="Tidy up" *ngIf="tidy.active">
+  <h2>Tidy up</h2>
+
+  <div class="styles" role="group" aria-label="Style">
+    <button
+      *ngFor="let s of styles"
+      type="button"
+      [class.on]="tidy.style === s.id"
+      [attr.aria-pressed]="tidy.style === s.id"
+      (click)="tidy.setStyle(s.id)"
+    >
+      {{ s.name }}
+    </button>
+  </div>
+  <p>{{ about }}</p>
+
+  <h3>Sections</h3>
+  <p>Click here or on the board to add or remove one.</p>
+  <ul>
+    <li *ngFor="let c of tidy.choices; trackBy: trackById" [style.--hue]="hue(c.index)">
+      <button
+        class="choice"
+        type="button"
+        role="checkbox"
+        [attr.aria-checked]="c.chosen"
+        (click)="tidy.toggle(c)"
+      >
+        <i aria-hidden="true"></i>
+        <span>{{ c.name }}</span>
+      </button>
+      <div class="rows" *ngIf="c.rows as rows">
+        <button
+          type="button"
+          [disabled]="rows <= 1"
+          [attr.aria-label]="'Fewer rows in ' + c.name"
+          (click)="tidy.setRows(c, rows - 1)"
+        >
+          −
+        </button>
+        <span aria-live="polite">{{ rows }} {{ rows === 1 ? 'row' : 'rows' }}</span>
+        <button
+          type="button"
+          [disabled]="rows >= c.maxRows"
+          [attr.aria-label]="'More rows in ' + c.name"
+          (click)="tidy.setRows(c, rows + 1)"
+        >
+          +
+        </button>
+        <button class="auto" type="button" *ngIf="c.byHand" (click)="tidy.setRows(c, null)">
+          Auto
+        </button>
+      </div>
+    </li>
+  </ul>
+
+  <footer>
+    <button type="button" (click)="tidy.cancel()">Cancel</button>
+    <button class="keep" type="button" [disabled]="!tidy.canKeep" (click)="tidy.keep()">Keep</button>
+  </footer>
+</section>

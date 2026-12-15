@@ -38,6 +38,7 @@ import { EditorPrefsService } from '../board-editor-prefs.service';
 import { BoardDebugService } from '../board-debug.service';
 import { extractPlainText, toggleDetailsAt } from '../../../helpers/rich-text.util';
 import { NoteRenderService } from './note-render.service';
+import { FAR_ZOOM, itemTitle } from '../board-item/item-title';
 import type { SafeHtml } from '@angular/platform-browser';
 
 @Component({
@@ -140,7 +141,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
 
   private computeNoteRadius(): string {
     const a = this.tile;
-    const R = Math.min(28, Math.max(10, (a?.width ?? 0) * 0.03));
+    const R = 14;
     if (!a) return `${R}px`;
     const px = (square: boolean) => (square ? '0px' : `${R}px`);
 
@@ -184,6 +185,15 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
   recentBgColors: string[] = [...BoardNoteComponent.DEFAULT_RECENT_BG_COLORS];
   recentBorderColors: string[] = [...BoardNoteComponent.DEFAULT_RECENT_BORDER_COLORS];
   recentTextColors: string[] = [...DEFAULT_PALETTE_COLORS];
+
+  /** So far away that only the name can be read. */
+  get far(): boolean {
+    return this.zoom < FAR_ZOOM && !this.isEditing;
+  }
+
+  get title(): string {
+    return itemTitle(this.tile.content);
+  }
 
   get noteBgColor(): string | null {
     return (this.tile as BoardNote).bgColor ?? null;

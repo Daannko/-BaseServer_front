@@ -9,6 +9,7 @@ import { TableHeader } from '@tiptap/extension-table-header';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { Code } from '@tiptap/extension-code';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
+import type { CodeBlockLowlightOptions } from '@tiptap/extension-code-block-lowlight';
 import { createLowlight } from 'lowlight';
 import bash from 'highlight.js/lib/languages/bash';
 import c from 'highlight.js/lib/languages/c';
@@ -42,7 +43,9 @@ import {
 import type { BoardItem } from './board-item.data';
 import { BoardLink, EmptyLineFontSize, NoteToggle, TabIndent } from './tiptap.extension';
 import { BoardReveal } from './reveal-mark';
+import { Autocorrect } from './autocorrect';
 import { BoardLinkService } from '../board-link.service';
+import { EditorPrefsService } from '../board-editor-prefs.service';
 import {
   NoteTable,
   TableInfo,
@@ -69,6 +72,31 @@ lowlight.register({
   markdown, php, python, ruby, rust, sql, typescript, xml, yaml,
 });
 
+/** Languages offered in the code-block language picker. `value` must match a
+ *  highlight.js name registered in the `common` set above. */
+export const CODE_LANGUAGES = [
+  { name: 'Plain text', value: 'plaintext' },
+  { name: 'Bash', value: 'bash' },
+  { name: 'C', value: 'c' },
+  { name: 'C++', value: 'cpp' },
+  { name: 'C#', value: 'csharp' },
+  { name: 'CSS', value: 'css' },
+  { name: 'Go', value: 'go' },
+  { name: 'HTML/XML', value: 'xml' },
+  { name: 'Java', value: 'java' },
+  { name: 'JavaScript', value: 'javascript' },
+  { name: 'JSON', value: 'json' },
+  { name: 'Kotlin', value: 'kotlin' },
+  { name: 'Markdown', value: 'markdown' },
+  { name: 'PHP', value: 'php' },
+  { name: 'Python', value: 'python' },
+  { name: 'Ruby', value: 'ruby' },
+  { name: 'Rust', value: 'rust' },
+  { name: 'SQL', value: 'sql' },
+  { name: 'TypeScript', value: 'typescript' },
+  { name: 'YAML', value: 'yaml' },
+];
+
 /**
  * The font size active at the caret — the size a code block created here should
  * start at. Only the caret's own textStyle mark (i.e. what the next char would
@@ -82,6 +110,17 @@ function currentFontSize(state: EditorState): string | null {
   return (active?.attrs?.['fontSize'] as string) ?? null;
 }
 
+/** Size and language a new code block starts with. */
+interface CodeBlockDefaults {
+  fontSize: string | null;
+  language: string | null;
+}
+
+interface HighlightedCodeBlockOptions extends CodeBlockLowlightOptions {
+  /** User's defaults; a null size falls back to the size of the text around. */
+  newBlock: () => CodeBlockDefaults;
+}
+
 /**
  * Syntax-highlighted code block (lowlight) with:
  *  - a `fontSize` node attribute (rendered on <pre>) so a block keeps its own
@@ -89,7 +128,14 @@ function currentFontSize(state: EditorState): string | null {
  *  - a custom ``` input rule with no leading anchor, so typing ``` mid-line
  *    breaks to a new line and starts the code block fresh.
  */
-export const HighlightedCodeBlock = CodeBlockLowlight.extend({
+export const HighlightedCodeBlock = CodeBlockLowlight.extend<HighlightedCodeBlockOptions>({
+  addOptions() {
+    return {
+      ...this.parent!(),
+      newBlock: () => ({ fontSize: null, language: null }),
+    };
+  },
+
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -117,6 +163,7 @@ export const HighlightedCodeBlock = CodeBlockLowlight.extend({
   addProseMirrorPlugins() {
     const parent = this.parent?.() ?? [];
     const type = this.type;
+    const { newBlock } = this.options;
     return [
       ...parent,
       new Plugin({
@@ -157,21 +204,22 @@ export const HighlightedCodeBlock = CodeBlockLowlight.extend({
             }
 
             // ── Outside a code block: start one on the 3rd backtick ──
-            const fontSize = currentFontSize(state);
+            const attrs = newBlock();
+            attrs.fontSize ??= currentFontSize(state);
             const twoStart = from - 2; // the two existing backticks
             tr.delete(twoStart, from);
             if (line.length > 2) {
               // Text precedes the fence — drop the code block on the next line
               // (insert a real node rather than split+convert, which is
               // off-by-one against the split boundary tokens).
-              const codeNode = type.createAndFill({ language: null, fontSize });
+              const codeNode = type.createAndFill(attrs);
               if (!codeNode) return false;
               const insertAt = tr.doc.resolve(twoStart).after();
               tr.insert(insertAt, codeNode);
               tr.setSelection(TextSelection.create(tr.doc, insertAt + 1));
             } else {
               // Fence alone on the line — convert it in place.
-              tr.setBlockType(twoStart, twoStart, type, { language: null, fontSize });
+              tr.setBlockType(twoStart, twoStart, type, attrs);
               tr.setSelection(TextSelection.create(tr.doc, twoStart));
             }
             view.dispatch(tr.scrollIntoView());
@@ -198,30 +246,7 @@ export class TiptapService {
   currentFont = '';
   currentSize = '';
 
-  /** Languages offered in the code-block language picker. `value` must match a
-   *  highlight.js name registered in the `common` set above. */
-  readonly codeLanguages = [
-    { name: 'Plain text', value: 'plaintext' },
-    { name: 'Bash', value: 'bash' },
-    { name: 'C', value: 'c' },
-    { name: 'C++', value: 'cpp' },
-    { name: 'C#', value: 'csharp' },
-    { name: 'CSS', value: 'css' },
-    { name: 'Go', value: 'go' },
-    { name: 'HTML/XML', value: 'xml' },
-    { name: 'Java', value: 'java' },
-    { name: 'JavaScript', value: 'javascript' },
-    { name: 'JSON', value: 'json' },
-    { name: 'Kotlin', value: 'kotlin' },
-    { name: 'Markdown', value: 'markdown' },
-    { name: 'PHP', value: 'php' },
-    { name: 'Python', value: 'python' },
-    { name: 'Ruby', value: 'ruby' },
-    { name: 'Rust', value: 'rust' },
-    { name: 'SQL', value: 'sql' },
-    { name: 'TypeScript', value: 'typescript' },
-    { name: 'YAML', value: 'yaml' },
-  ];
+  readonly codeLanguages = CODE_LANGUAGES;
 
   private lastContentSelection: SelectionRange | null = null;
 
@@ -255,7 +280,17 @@ export class TiptapService {
     private richText: RichTextService,
     private ngZone: NgZone,
     private boardLink: BoardLinkService,
+    private prefs: EditorPrefsService,
   ) {}
+
+  /** Size and language for a new code block, as set in the Options popup. */
+  private newCodeBlock(): CodeBlockDefaults {
+    const { codeBlockFontSize, codeBlockLanguage } = this.prefs;
+    return {
+      fontSize: codeBlockFontSize ? `${codeBlockFontSize}px` : null,
+      language: codeBlockLanguage,
+    };
+  }
 
   /** Begin linking the current selection to a board element. Returns false if
    *  nothing is selected (the menu button requires an active selection). */
@@ -286,10 +321,17 @@ export class TiptapService {
         // formatting marks (not textStyle) — this both blocks those marks inside
         // code and, because markInputRule bails when a range mark excludes the
         // new mark, leaves the literal `*`/`_`/`~` characters intact.
-        Code.extend({ excludes: 'bold italic strike' }),
+        Code.extend({ excludes: 'bold italic strike' }).configure({
+          HTMLAttributes: { spellcheck: 'false' },
+        }),
         // Syntax-highlighted code block (``` fence). Replaces StarterKit's plain
         // codeBlock so language can be picked and tokens get colored via lowlight.
-        HighlightedCodeBlock.configure({ lowlight, defaultLanguage: 'plaintext' }),
+        HighlightedCodeBlock.configure({
+          lowlight,
+          defaultLanguage: 'plaintext',
+          newBlock: () => this.newCodeBlock(),
+          HTMLAttributes: { spellcheck: 'false' },
+        }),
         TextStyle,
         FontSize,
         Color.configure({ types: ['textStyle'] }),
@@ -307,6 +349,7 @@ export class TiptapService {
         TabIndent,
         EmptyLineFontSize,
         PersistentSelection,
+        Autocorrect.configure({ enabled: () => this.prefs.autocorrect }),
       ],
       content: tile.content,
       onFocus: ({ editor }) => {
@@ -326,13 +369,12 @@ export class TiptapService {
         this.updateCurrentStyles(editor);
       },
       editorProps: {
-        attributes: {
+        // Only the note being edited has an editor, so one spellchecker runs at
+        // most. Code is left out of it (see Code and HighlightedCodeBlock).
+        attributes: () => ({
           class: 'content-area',
-          // No spellcheck: 96 contentEditable editors each running the OS
-          // spellchecker + drawing squiggle underlines is a real per-frame
-          // paint/CPU cost on the board. Spellcheck adds little for short notes.
-          spellcheck: 'false',
-        },
+          spellcheck: String(this.prefs.spellcheck),
+        }),
       },
     });
 
@@ -499,9 +541,13 @@ export class TiptapService {
     editor.chain().focus().toggleOrderedList().run();
   }
   toggleCodeBlock(editor: Editor) {
-    // Start the block at the size of the surrounding text.
-    const fontSize = currentFontSize(editor.state);
-    editor.chain().focus().toggleCodeBlock({ fontSize } as any).run();
+    if (editor.isActive('codeBlock')) {
+      editor.chain().focus().toggleCodeBlock().run();
+      return;
+    }
+    const attrs = this.newCodeBlock();
+    attrs.fontSize ??= currentFontSize(editor.state);
+    editor.chain().focus().setCodeBlock(attrs as any).run();
   }
 
   /** Turn the current line into a click-to-show toggle with the rest of the

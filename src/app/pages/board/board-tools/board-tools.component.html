@@ -1,0 +1,22 @@
+<div class="tools" role="toolbar" aria-label="Board" (mousedown)="$event.stopPropagation()">
+  <button
+    type="button"
+    class="list"
+    [class.on]="listOpen"
+    [attr.aria-pressed]="listOpen"
+    title="List of notes"
+    (click)="toggleList.emit()"
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 4h12M2 8h9M2 12h11" />
+    </svg>
+    <span>Notes</span>
+  </button>
+  <button type="button" title="Line up the notes in sections" (click)="tidy.emit()">Tidy up</button>
+  <span class="zoom">
+    <button type="button" aria-label="Zoom out" title="Zoom out" (click)="zoomBy.emit(1 / 1.25)">−</button>
+    <button type="button" class="percent" title="Back to 100%" (click)="actualSize.emit()">{{ percent }}%</button>
+    <button type="button" aria-label="Zoom in" title="Zoom in" (click)="zoomBy.emit(1.25)">+</button>
+  </span>
+  <button type="button" title="Show everything on the board" (click)="wholeBoard.emit()">Whole board</button>
+</div>

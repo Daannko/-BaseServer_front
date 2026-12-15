@@ -1,0 +1,25 @@
+<nav class="outline" aria-label="Notes on this board" (wheel)="$event.stopPropagation()">
+  <header>
+    <h2>Notes</h2>
+    <button class="close" type="button" aria-label="Hide the list" title="Hide the list" (click)="closed.emit()">
+      ‹
+    </button>
+  </header>
+  <p *ngIf="!groups.length">No notes yet. Right-click the board to make one.</p>
+  <section *ngFor="let g of groups; trackBy: trackGroup" [style.--hue]="g.hue || null">
+    <button class="section" type="button" *ngIf="g.section as s; else loose" (click)="go.emit(s)">
+      {{ g.title }}
+    </button>
+    <ng-template #loose><span class="section">{{ g.title }}</span></ng-template>
+    <button
+      class="note"
+      type="button"
+      *ngFor="let n of g.notes; trackBy: trackNote"
+      [class.hidden-note]="n.item.hidden"
+      [title]="n.title"
+      (click)="go.emit(n.item)"
+    >
+      {{ n.title }}
+    </button>
+  </section>
+</nav>

@@ -1,4 +1,4 @@
-<div id="background">
+<div id="background" [class.with-outline]="outlineOpen && !!selectedBoard" [class.tidying]="tidy.active">
   <app-navbar
     style="z-index: 1000"
     #navbar
@@ -6,6 +6,16 @@
     [isOptionsVisible]="true"
     (optionsClick)="openOptions()"
   ></app-navbar>
+
+  <!-- List of the board's notes, docked on the left -->
+  <app-board-outline
+    *ngIf="selectedBoard && outlineOpen"
+    class="outline-dock"
+    [notes]="notes"
+    [sections]="sections"
+    (go)="goToItem($event)"
+    (closed)="setOutline(false)"
+  ></app-board-outline>
 
   <!-- Options popup -->
   <div
@@ -72,6 +82,44 @@
           (ngModelChange)="setDefaultNoteFontSize($event)"
           (click)="$event.stopPropagation()"
         />
+      </div>
+
+      <label class="options-item options-item--field">
+        <span class="options-item-title">Spell check</span>
+        <span class="options-item-subtitle">Underline misspelled words while you edit a note</span>
+        <input class="options-switch" type="checkbox" role="switch" [(ngModel)]="editorPrefs.spellcheck" />
+      </label>
+
+      <label class="options-item options-item--field">
+        <span class="options-item-title">Autocorrect</span>
+        <span class="options-item-subtitle">Fix common English typos while you type. Backspace undoes a fix</span>
+        <input class="options-switch" type="checkbox" role="switch" [(ngModel)]="editorPrefs.autocorrect" />
+      </label>
+
+      <div class="options-item options-item--static">
+        <span class="options-item-title">New code blocks</span>
+        <div class="options-field-row">
+          <label class="options-field-label">
+            <span>Language</span>
+            <select class="options-text-input" [(ngModel)]="editorPrefs.codeBlockLanguage">
+              <option *ngFor="let l of codeLanguages" [ngValue]="l.value === 'plaintext' ? null : l.value">
+                {{ l.name }}
+              </option>
+            </select>
+          </label>
+          <label class="options-field-label">
+            <span>Text size</span>
+            <input
+              class="options-text-input"
+              type="number"
+              min="6"
+              max="200"
+              placeholder="Same as note"
+              [(ngModel)]="editorPrefs.codeBlockFontSize"
+              [ngModelOptions]="{ updateOn: 'blur' }"
+            />
+          </label>
+        </div>
       </div>
 
       <button
@@ -155,6 +203,20 @@
       </div>
     </div>
   </ng-template>
+
+  <!-- Note list, Tidy up, zoom (bottom right, next to the AI button) -->
+  <app-board-tools
+    *ngIf="selectedBoard && !tidy.active"
+    [style.--right-offset.px]="chatOpen ? aiPanelWidth - 96 : 0"
+    [zoom]="zoom"
+    [listOpen]="outlineOpen"
+    (toggleList)="setOutline(!outlineOpen)"
+    (tidy)="openTidy()"
+    (zoomBy)="zoomBy($event)"
+    (actualSize)="actualSize()"
+    (wholeBoard)="wholeBoard()"
+  ></app-board-tools>
+  <app-board-tidy [style.--right-offset.px]="chatOpen ? aiPanelWidth : 0"></app-board-tidy>
 
   <!-- AI chat toggle (floating) -->
   <button
@@ -890,7 +952,7 @@
       </div>
     </div>
 
-    <div class="board-viewport" #viewport>
+    <div class="board-viewport" #viewport [class.gliding]="tidy.gliding">
       <!-- Before the layers: decides which elements they show. -->
       <span hidden>{{ reveal.sync() }}</span>
       <!-- Sections always render below notes (separate stacking context) -->
@@ -903,6 +965,8 @@
             [style.display]="!section.concealed && (section.inView || section.forceToRender) ? null : 'none'"
             [class.reveal-ghost]="section.hidden || !!reveal.preview?.items?.has(section)"
             [class.reveal-preview]="!!reveal.preview?.items?.has(section)"
+            [class.tidy-chosen]="tidy.isChosen(section)"
+            [class.tidy-skipped]="tidy.active && !tidy.isChosen(section)"
             (navbarChange)="onNoteNavbarChange($event)"
             (deleteSection)="onDeleteSection(section)"
             *ngIf="isItemVisible(section)"
@@ -1173,7 +1237,7 @@
   </div>
 
   <!-- Sync-status button + panel: what is in the DB vs. only local -->
-  <div class="sync-status" *ngIf="selectedBoard && unsyncedCount > 0">
+  <div class="sync-status" *ngIf="selectedBoard && unsyncedCount > 0 && !tidy.active">
     <button
       class="sync-status-btn"
       [class.sync-status-btn--dirty]="unsyncedCount > 0"

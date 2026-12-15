@@ -21,7 +21,7 @@
 .board-info {
   position: fixed;
   top: calc(4rem + 12px);
-  left: 16px;
+  left: calc(16px + var(--outline-w));
   z-index: 500;
   display: flex;
   flex-direction: column;
@@ -227,7 +227,7 @@
 .sync-status {
   position: fixed;
   top: calc(4rem + 12px);
-  left: 16px;
+  left: calc(16px + var(--outline-w));
   z-index: 600;
   font-size: 0.82rem;
 }
@@ -560,10 +560,14 @@ app-board-drawing {
 }
 
 #background {
-  background-color: var(--bp-ink);
-  background-image:
-    radial-gradient(60% 55% at 92% 100%, rgba(181, 43, 29, 0.1), transparent 70%),
-    radial-gradient(50% 50% at 6% 0%, rgba(60, 102, 147, 0.12), transparent 70%);
+  // Calm board colours, shared with notes, sections and the side panels.
+  --board-bg: #151414;
+  --board-paper: #2a2726;
+  --board-line: #3a3533;
+  --board-panel: #1c1a1a;
+  // Width of the docked note list.
+  --outline-w: 0px;
+  background-color: var(--board-bg);
   font-family: var(--bp-font-display);
   height: 100vh;
   display: flex;
@@ -780,7 +784,8 @@ app-board-drawing {
 }
 
 .board-container {
-  width: 100vw; /* Full viewport width */
+  width: calc(100vw - var(--outline-w)); /* Full width beside the note list */
+  margin-left: var(--outline-w);
   flex: 1; /* Take remaining height after navbar */
   // clip (not hidden): clips overflow but is NOT a scroll container, so focusing
   // a note editor can't scroll the board and shift everything out from under the
@@ -791,8 +796,8 @@ app-board-drawing {
   // position are set in BoardMainService.updateBoard() so the grid scales and
   // pans exactly with the content — no wiggle on zoom. The page behind it
   // carries the color, so the repainted layer is only the dots.
-  --grid-fine: rgba(255, 255, 255, 0.09);
-  --grid-major: rgba(255, 255, 255, 0.2);
+  --grid-fine: #2a2726;
+  --grid-major: #36322f;
   background-image:
     radial-gradient(circle, var(--grid-fine) 1px, transparent 1.5px),
     radial-gradient(circle, var(--grid-major) 1.5px, transparent 2px);
@@ -1008,6 +1013,9 @@ p {
 .options-popup {
   width: 320px;
   max-width: calc(100vw - 3rem);
+  max-height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
   border: 1px solid var(--bp-border, rgba(255, 255, 255, 0.15));
   border-radius: 20px;
   background: var(--bp-surface-hi, rgba(28, 28, 32, 0.98));
@@ -1091,6 +1099,60 @@ p {
   cursor: default;
   position: relative;
   padding-right: 84px; // room for the input on the right
+}
+
+label.options-item--field {
+  cursor: pointer;
+}
+
+.options-item--static {
+  cursor: default;
+}
+
+.options-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+.options-switch {
+  appearance: none;
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 100px;
+  background: rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  transition: background 160ms ease;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--bp-mist);
+    transition: transform 160ms ease;
+  }
+
+  &:checked {
+    background: var(--bp-amber);
+
+    &::after { transform: translateX(18px); }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--bp-flare);
+    outline-offset: 2px;
+  }
 }
 
 // Board name / description editor inside the options popup.
@@ -3492,4 +3554,56 @@ input:focus-visible + .ai-toggle-box {
 
 ::ng-deep .global-search-results {
   @include glass.panel(14px);
+}
+
+// ── Note list, Tidy up ─────────────────────────────────────────────────────
+
+#background.with-outline {
+  --outline-w: 248px;
+}
+
+.outline-dock {
+  position: fixed;
+  top: 4rem;
+  bottom: 0;
+  left: 0;
+  z-index: 900;
+  width: 248px;
+}
+
+// Phones: the list lies over the board instead of pushing it aside.
+@media (max-width: 760px) {
+  #background.with-outline {
+    --outline-w: 0px;
+  }
+
+  .outline-dock {
+    width: min(300px, 85vw);
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.5);
+  }
+}
+
+// While tidying, the board only pans, zooms and picks sections.
+.tidying .board-viewport ::ng-deep * {
+  pointer-events: none !important;
+}
+
+.tidying .board-container {
+  cursor: pointer;
+}
+
+.board-viewport.gliding
+  ::ng-deep
+  :is(app-board-note, app-board-section, app-board-image, app-board-drawing) {
+  transition:
+    left 350ms ease,
+    top 350ms ease,
+    width 350ms ease,
+    height 350ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-viewport.gliding ::ng-deep * {
+    transition: none !important;
+  }
 }

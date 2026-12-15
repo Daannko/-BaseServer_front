@@ -16,6 +16,52 @@ export class EditorPrefsService {
 
   private static readonly DEFAULT_KEY = 'board.editor.defaultNoteFontSize';
 
+  private static readonly SPELLCHECK_KEY = 'board.editor.spellcheck';
+  private static readonly AUTOCORRECT_KEY = 'board.editor.autocorrect';
+  private static readonly CODE_SIZE_KEY = 'board.editor.codeBlockFontSize';
+  private static readonly CODE_LANGUAGE_KEY = 'board.editor.codeBlockLanguage';
+
+  private _spellcheck = read(EditorPrefsService.SPELLCHECK_KEY) === '1';
+  private _autocorrect = read(EditorPrefsService.AUTOCORRECT_KEY) === '1';
+  private _codeBlockFontSize = parseInt(read(EditorPrefsService.CODE_SIZE_KEY) ?? '', 10) || null;
+  private _codeBlockLanguage = read(EditorPrefsService.CODE_LANGUAGE_KEY);
+
+  /** Underline misspelled words in notes, with the browser's own dictionaries. */
+  get spellcheck(): boolean {
+    return this._spellcheck;
+  }
+  set spellcheck(on: boolean) {
+    this._spellcheck = on;
+    write(EditorPrefsService.SPELLCHECK_KEY, on ? '1' : null);
+  }
+
+  /** Fix common typos while typing in notes. */
+  get autocorrect(): boolean {
+    return this._autocorrect;
+  }
+  set autocorrect(on: boolean) {
+    this._autocorrect = on;
+    write(EditorPrefsService.AUTOCORRECT_KEY, on ? '1' : null);
+  }
+
+  /** Text size (px) of new code blocks; null = same as the text around them. */
+  get codeBlockFontSize(): number | null {
+    return this._codeBlockFontSize;
+  }
+  set codeBlockFontSize(px: number | null) {
+    this._codeBlockFontSize = px && px > 0 ? Math.round(px) : null;
+    write(EditorPrefsService.CODE_SIZE_KEY, this._codeBlockFontSize?.toString() ?? null);
+  }
+
+  /** Language of new code blocks; null = plain text. */
+  get codeBlockLanguage(): string | null {
+    return this._codeBlockLanguage;
+  }
+  set codeBlockLanguage(language: string | null) {
+    this._codeBlockLanguage = language || null;
+    write(EditorPrefsService.CODE_LANGUAGE_KEY, this._codeBlockLanguage);
+  }
+
   private _lastFontSize = this.load();
   private _defaultNoteFontSize = this.loadDefault();
 
@@ -66,4 +112,20 @@ export class EditorPrefsService {
     } catch {}
     return EditorPrefsService.DEFAULT_FONT_SIZE;
   }
+}
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** null removes the setting. */
+function write(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {}
 }

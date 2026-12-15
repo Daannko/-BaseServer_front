@@ -172,6 +172,8 @@ export class BoardMainService {
   cdr: any = null; // optional ChangeDetectorRef
   onBackgroundMouseDown: (() => void) | null = null;
   isDragging: boolean = false;
+  /** Tidy up is open: the board only pans, zooms and picks sections. */
+  locked = false;
   startX: number = 0;
   startY: number = 0;
   /** When true the board ignores background pan / context-menu so the draw
@@ -476,6 +478,44 @@ export class BoardMainService {
     this.updateBoard();
   }
 
+  /** Zoom in or out around the middle of the screen. */
+  zoomBy(factor: number): void {
+    if (!this.boardRef) return;
+    this.refreshViewportSize();
+    const middleX = this.cameraX + this.vpW / 2 / this.zoom;
+    const middleY = this.cameraY + this.vpH / 2 / this.zoom;
+    this.setZoom(this.zoom * factor);
+    this.setCamera(middleX - this.vpW / 2 / this.zoom, middleY - this.vpH / 2 / this.zoom);
+    this.updateBoard();
+  }
+
+  /** Show everything on the board at once. */
+  fitAll(): void {
+    if (!this.boardRef) return;
+    const items = [...this.sections, ...this.notes, ...this.images, ...this.drawings].filter(
+      (i) => !i.concealed,
+    );
+    if (!items.length) return;
+    // Room for the section names above the frames.
+    const top = (i: BoardItem) => i.y - (this.sections.includes(i) ? 70 : 0);
+    const left = Math.min(...items.map((i) => i.x));
+    const right = Math.max(...items.map((i) => i.x + i.width));
+    const upper = Math.min(...items.map(top));
+    const lower = Math.max(...items.map((i) => i.y + i.height));
+    this.refreshViewportSize();
+    const margin = 40;
+    const fit = Math.min(
+      (this.vpW - 2 * margin) / Math.max(1, right - left),
+      (this.vpH - 2 * margin) / Math.max(1, lower - upper),
+    );
+    this.setZoom(Math.min(1.5, fit));
+    this.setCamera(
+      (left + right) / 2 - this.vpW / 2 / this.zoom,
+      (upper + lower) / 2 - this.vpH / 2 / this.zoom,
+    );
+    this.updateBoard();
+  }
+
   moveToItem(item: BoardItem) {
     this.beforeMoveTo?.(item);
     item.forceToRender = true;
@@ -644,6 +684,7 @@ export class BoardMainService {
     if (!this.boardRef) return;
     if (this.drawMode) return;
     ev.preventDefault();
+    if (this.locked) return;
 
     const path = (ev.composedPath?.() ?? []) as EventTarget[];
     const hasClass = (cls: string) =>

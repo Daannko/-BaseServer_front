@@ -28,6 +28,9 @@ import { BoardSnapService } from '../board-snap.service';
 import { BoardHistoryService } from '../board-history.service';
 import { BoardSelectionService } from '../board-selection.service';
 import { BoardMainService } from '../board-main.service';
+import { FAR_ZOOM } from '../board-item/item-title';
+import { sectionHue } from '../board-item/section-colors';
+import { Theme } from '../../../theme';
 import { SvgIconComponent } from '../../../helpers/svg-icon/svg-icon.component';
 import { QuerySelectComponent } from '../../common/query-select/query-select.component';
 import { ColorPaletteComponent } from '../../common/color-palette/color-palette.component';
@@ -67,6 +70,17 @@ export class BoardSectionComponent implements AfterViewInit, OnDestroy {
   @HostBinding('style.--tile-w') get tileWVar() { return (this.tile?.width ?? 0) + 'px'; }
   @HostBinding('style.--tile-h') get tileHVar() { return (this.tile?.height ?? 0) + 'px'; }
   @HostBinding('attr.data-item-id') get itemIdAttr() { return this.tile?.id ?? null; }
+  /** Its colour among the board's sections. */
+  @HostBinding('style.--hue') get hue() {
+    return sectionHue(Math.max(0, this.main.sections.indexOf(this.tile)));
+  }
+  @HostBinding('class.far') get far() { return this.zoom < FAR_ZOOM; }
+
+  /** The old default fill counts as none: the board's own panel colour shows. */
+  get frameBg(): string | null {
+    const color = this.sectionBgColor;
+    return color === Theme.defaultBg ? null : color;
+  }
 
   get isSelected(): boolean { return this.selection.isSelected(this.tile); }
 

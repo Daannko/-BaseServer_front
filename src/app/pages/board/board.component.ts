@@ -21,6 +21,10 @@ import { BoardNote } from './board-note/board-note.data';
 import { BoardNoteComponent } from './board-note/board-note.component';
 import { NavbarService } from '../../helpers/navbar/navbar.service';
 import { BoardMainService } from './board-main.service';
+import { BoardTidyService } from './board-tidy/board-tidy.service';
+import { BoardTidyComponent } from './board-tidy/board-tidy.component';
+import { BoardOutlineComponent } from './board-outline/board-outline.component';
+import { BoardToolsComponent } from './board-tools/board-tools.component';
 import { BoardApiService } from './board-api.service';
 import { Observable, Subject, Subscription, takeUntil } from 'rxjs';
 import { SvgIconComponent } from '../../helpers/svg-icon/svg-icon.component';
@@ -57,6 +61,7 @@ import { changeMarks, onNewIds } from './board-item/reveal-mark';
 import { BoardPersistenceService } from './board-persistence.service';
 import { SecureStorageService } from '../../service/secure-storage.service';
 import { EditorPrefsService } from './board-editor-prefs.service';
+import { CODE_LANGUAGES } from './board-item/tiptap.service';
 import { BoardDebugService } from './board-debug.service';
 import { BoardDebugOverlayComponent } from './board-debug/board-debug-overlay.component';
 import type {
@@ -112,6 +117,9 @@ interface ChatThreadEntry {
     BoardDrawingComponent,
     BoardDebugOverlayComponent,
     QuizAnswerEditorComponent,
+    BoardTidyComponent,
+    BoardOutlineComponent,
+    BoardToolsComponent,
   ],
   templateUrl: './board.component.html',
   styleUrls: ['./board.component.scss'],
@@ -376,10 +384,11 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     private linkService: BoardLinkService,
     private persistence: BoardPersistenceService,
     private secureStorage: SecureStorageService,
-    private editorPrefs: EditorPrefsService,
+    public editorPrefs: EditorPrefsService,
     public debug: BoardDebugService,
     private router: Router,
     public reveal: BoardRevealService,
+    public tidy: BoardTidyService,
     private ngZone: NgZone,
   ) {
     this.boards$ = this.boardSearchService.boards$;
@@ -771,6 +780,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async selectBoard(id: string) {
+    this.tidy.cancel();
     try {
       const board = await this.boardSearchService.getBoard(id);
       this.selectedBoard = board;
@@ -1016,6 +1026,15 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   @HostListener('window:keydown', ['$event'])
   onGlobalKeydown(event: KeyboardEvent) {
     const mod = event.ctrlKey || event.metaKey;
+    if (this.tidy.active) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.tidy.cancel();
+      } else if (!isTextEditingActive() && (mod || event.key === 'Delete' || /^[bB]$/.test(event.key))) {
+        event.preventDefault();
+      }
+      return;
+    }
     // So does choosing what a text shows and hides.
     if (this.reveal.picking && (event.key === 'Escape' || event.key === 'Enter')) {
       event.preventDefault();
@@ -1295,6 +1314,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   private boardResizeObserver?: ResizeObserver;
 
   ngOnDestroy(): void {
+    this.tidy.cancel();
     this.warmRenderToken++; // cancel any in-flight cache warm-up
     this.boardResizeObserver?.disconnect();
     this.stopSaveDots();
@@ -1486,7 +1506,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   @HostListener('window:paste', ['$event'])
   onPaste(event: ClipboardEvent): void {
-    if (!this.selectedBoard) return;
+    if (!this.selectedBoard || this.tidy.active) return;
     // Copied board elements. In a text field or note editor the formatted text
     // copy is pasted there instead.
     const snaps = readBoardItems(event.clipboardData);
@@ -1597,7 +1617,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
    *  others (Promise.allSettled), and an element's dirty flags are cleared only
    *  on its own confirmed success (see BoardApiService.patchIfDirty). */
   async saveBoard(): Promise<void> {
-    if (!this.selectedBoard) return;
+    if (!this.selectedBoard || this.tidy.active) return;
     // Never overlap two save cycles (manual press during an auto-save, etc.).
     if (this.saveInFlight) return;
     this.saveInFlight = true;
@@ -1756,13 +1776,14 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** Mirror the whole board to localStorage (debounced inside the service). */
   private scheduleLocalSave(): void {
-    if (!this.selectedBoard) return;
+    if (!this.selectedBoard || this.tidy.active) return;
     const items = this.allItems().map((i) => i.toSnapshot());
     this.persistence.save(this.selectedBoard.id, items);
   }
 
   @HostListener('window:beforeunload')
   onBeforeUnload(): void {
+    this.tidy.cancel();
     if (!this.selectedBoard) return;
     // Synchronous write so nothing is lost when the tab/window closes.
     this.persistence.save(
@@ -1779,27 +1800,90 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly VIEW_STATE_KEY = 'board_view';
   private viewStateReady = false;
 
+  // ── Note list, Tidy up and the tools bar ──────────────────────────────────
+
+  private static readonly OUTLINE_KEY = 'board.outline.open';
+  /** Where the last press on the board was, to tell a click from a pan. */
+  private pressedAt: { x: number; y: number } | null = null;
+  outlineOpen = BoardComponent.readOutlineOpen();
+
+  private static readOutlineOpen(): boolean {
+    // Phones: the list would cover the board, so it starts closed there.
+    if (typeof window !== 'undefined' && window.innerWidth < 760) return false;
+    try {
+      return localStorage.getItem(BoardComponent.OUTLINE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  }
+
+  setOutline(open: boolean): void {
+    this.outlineOpen = open;
+    try {
+      localStorage.setItem(BoardComponent.OUTLINE_KEY, open ? '1' : '0');
+    } catch {}
+  }
+
+  /** From the note list: a section is shown whole, a note is opened. */
+  goToItem(item: BoardItem): void {
+    if (window.innerWidth < 760) this.setOutline(false);
+    if (item instanceof BoardSection) {
+      this.reveal.show(item);
+      this.mainBoardService.centerOnItem(item);
+    } else {
+      this.mainBoardService.moveToItem(item);
+    }
+  }
+
+  openTidy(): void {
+    if (!this.selectedBoard) return;
+    if (this.drawMode) this.toggleDrawMode();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    this.closeContextMenu();
+    this.selection.clear();
+    this.tidy.open(this.selectedBoard.id);
+  }
+
+  zoomBy(factor: number): void {
+    this.mainBoardService.zoomBy(factor);
+  }
+
+  actualSize(): void {
+    this.mainBoardService.zoomBy(1 / this.mainBoardService.zoom);
+  }
+
+  wholeBoard(): void {
+    this.mainBoardService.fitAll();
+  }
+
   private viewStateKey(boardId: string): string {
     return `${this.VIEW_STATE_KEY}:${boardId}`;
   }
 
   private saveViewState(): void {
     if (!this.viewStateReady || !this.selectedBoard) return;
-    this.storageSerice.setVariable(this.viewStateKey(this.selectedBoard.id), {
-      x: this.mainBoardService.cameraX,
-      y: this.mainBoardService.cameraY,
-      zoom: this.mainBoardService.zoom,
-    });
+    try {
+      localStorage.setItem(
+        this.viewStateKey(this.selectedBoard.id),
+        JSON.stringify({
+          x: this.mainBoardService.cameraX,
+          y: this.mainBoardService.cameraY,
+          zoom: this.mainBoardService.zoom,
+        }),
+      );
+    } catch {}
   }
 
   private loadViewState(
     boardId: string,
   ): { x: number; y: number; zoom: number } | null {
-    const v = this.storageSerice.getVariable<{
-      x: number;
-      y: number;
-      zoom: number;
-    }>(this.viewStateKey(boardId));
+    type View = { x: number; y: number; zoom: number };
+    let v: View | null = null;
+    try {
+      v = JSON.parse(localStorage.getItem(this.viewStateKey(boardId)) ?? 'null');
+    } catch {}
+    // Saved for this tab only by older versions.
+    v ??= this.storageSerice.getVariable<View>(this.viewStateKey(boardId));
     if (
       !v ||
       !isFinite(v.x) ||
@@ -2193,6 +2277,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private onBoardPointerDownCapture = (ev: PointerEvent): void => {
+    this.pressedAt = { x: ev.clientX, y: ev.clientY };
     if (ev.button !== 0 || this.drawMode) return;
 
     // Resize handles own their gesture: let the resize directive take over
@@ -2413,6 +2498,21 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private onBoardClickCapture = (ev: MouseEvent): void => {
+    if (this.tidy.active) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      // Not after panning the board.
+      const press = this.pressedAt;
+      if (press && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 5) return;
+      const box = this.boardRef.nativeElement.getBoundingClientRect();
+      const zoom = this.mainBoardService.zoom;
+      this.tidy.toggleAt(
+        (ev.clientX - box.left) / zoom + this.mainBoardService.cameraX,
+        (ev.clientY - box.top) / zoom + this.mainBoardService.cameraY,
+      );
+      this.cdr.detectChanges();
+      return;
+    }
     if (this.drawMode) return;
     // While picking elements, swallow clicks so notes don't focus/edit.
     if (this.linkPicking || this.reveal.picking) {
@@ -3752,6 +3852,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       () => {},
     );
   }
+
+  readonly codeLanguages = CODE_LANGUAGES;
 
   /** User-configurable base font size for notes (Options popup). */
   get defaultNoteFontSize(): number {

@@ -128,7 +128,8 @@
     [class.dbg-solid-border]="debug.disableDashedBorder"
     [class.dbg-strip-chrome]="debug.stripNoteChrome"
     [style.border-radius]="debug.disableRadius ? '0' : noteRadius"
-    [style.background]="noteBgColor"
+    [class.is-far]="far"
+    [style.--note-bg]="noteBgColor"
     [style.--note-border-color]="noteBorderColor"
     [style.--note-border-width]="noteBorderWidth + 'px'"
     [style.--note-border-glow]="noteBorderGlow"
@@ -139,6 +140,7 @@
     (moveStart)="onMoveStart()"
     (moveEnd)="onMoveEnd()"
   >
+    <div class="note-far-title" *ngIf="far">{{ title }}</div>
     <div
       class="note-body"
       (pointerdown)="$event.stopPropagation()"

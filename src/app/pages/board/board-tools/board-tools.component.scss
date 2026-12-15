@@ -1,0 +1,68 @@
+:host {
+  position: fixed;
+  right: calc(1.25rem + 96px + var(--right-offset, 0px));
+  bottom: 1.25rem;
+  z-index: 1040;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--board-line, #3a3533);
+  border-radius: 12px;
+  background: var(--board-paper, #2a2726);
+  box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.7);
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--bp-text);
+  font: inherit;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover { background: rgba(255, 255, 255, 0.08); }
+  &.on { background: rgba(255, 255, 255, 0.12); }
+
+  &:focus-visible {
+    outline: 2px solid var(--bp-flare);
+    outline-offset: -2px;
+  }
+}
+
+svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.zoom {
+  display: inline-flex;
+  margin: 0 2px;
+  padding: 0 2px;
+  border-inline: 1px solid var(--board-line, #3a3533);
+
+  button { min-width: 34px; justify-content: center; padding: 0 8px; }
+  .percent { min-width: 56px; color: var(--bp-text-muted); font-variant-numeric: tabular-nums; }
+}
+
+// Phones: the labels go, the zoom stays.
+@media (max-width: 640px) {
+  // Above the AI button, where there is room for the whole bar.
+  :host { right: 1rem; bottom: 4.5rem; }
+  .list span, .percent { display: none; }
+  button { padding: 0 9px; }
+}

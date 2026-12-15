@@ -11,6 +11,7 @@ interface Rect {
 
 type HistoryEntry =
   | { kind: 'rect'; itemId: string; before: Rect; after: Rect }
+  | { kind: 'rects'; items: Array<{ id: string; before: Rect; after: Rect }> }
   | { kind: 'delete'; itemIds: string[] }
   | { kind: 'create'; itemIds: string[] }
   | { kind: 'groupMove'; items: Array<{ id: string; bx: number; by: number; ax: number; ay: number }> };
@@ -116,6 +117,11 @@ export class BoardHistoryService {
     this.push({ kind: 'rect', itemId: id, before, after: a });
   }
 
+  /** Several elements moved and resized in one step. */
+  pushRects(items: Array<{ id: string; before: Rect; after: Rect }>): void {
+    this.push({ kind: 'rects', items });
+  }
+
   pushDelete(itemIds: string[]): void {
     this.push({ kind: 'delete', itemIds });
   }
@@ -132,8 +138,18 @@ export class BoardHistoryService {
 
   // ── Apply / serde ────────────────────────────────────────────────────────
 
+  private setRects(entry: { items: Array<{ id: string; before: Rect; after: Rect }> }, side: 'before' | 'after'): void {
+    for (const change of entry.items) {
+      const it = this.getItemById?.(change.id);
+      if (it) Object.assign(it, change[side]);
+    }
+  }
+
   private applyUndo(entry: HistoryEntry): void {
     switch (entry.kind) {
+      case 'rects':
+        this.setRects(entry, 'before');
+        break;
       case 'rect': {
         const it = this.getItemById?.(entry.itemId);
         if (it) { it.x = entry.before.x; it.y = entry.before.y; it.width = entry.before.width; it.height = entry.before.height; }
@@ -156,6 +172,9 @@ export class BoardHistoryService {
 
   private applyRedo(entry: HistoryEntry): void {
     switch (entry.kind) {
+      case 'rects':
+        this.setRects(entry, 'after');
+        break;
       case 'rect': {
         const it = this.getItemById?.(entry.itemId);
         if (it) { it.x = entry.after.x; it.y = entry.after.y; it.width = entry.after.width; it.height = entry.after.height; }

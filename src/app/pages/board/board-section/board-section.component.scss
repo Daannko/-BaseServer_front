@@ -58,8 +58,10 @@
 }
 
 .section-name {
-  color: var(--bp-text-muted);
-  font-size: 27px;
+  color: color-mix(in srgb, var(--hue) 75%, #fff);
+  // Readable from far away, but never bigger than a tenth of the frame.
+  font-size: max(27px, min(calc(19px / var(--board-zoom, 1)), calc(var(--tile-w) / 10)));
+  font-weight: 600;
   letter-spacing: -0.015em;
   white-space: nowrap;
 
@@ -74,21 +76,34 @@
   }
 }
 
+// Far away the name's own text sizes would make it unreadable.
+:host(.far) .section-name ::ng-deep [style*='font-size'] {
+  font-size: inherit !important;
+}
+
 // ── The section background rectangle ──────────────────────────────────────
 .section-frame {
   position: absolute;
   inset: 0;
   border-radius: clamp(16px, calc(var(--tile-w) * 0.016), 36px);
   box-sizing: border-box;
-  border: var(--section-border-width, 1px) solid var(--section-border-color, rgba(255, 255, 255, 0.07));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: var(--section-border-width, 1.5px) solid
+    var(--section-border-color, color-mix(in srgb, var(--hue) 60%, transparent));
+  background: var(--board-panel, #1c1a1a);
   cursor: grab;
 
-  &:hover {
-    border-color: var(--section-border-color, var(--bp-border));
-  }
-
+  &:hover,
   &.is-focused {
-    border-color: var(--section-border-color, var(--bp-border-hi));
+    border-color: var(--section-border-color, var(--hue));
   }
+}
+
+// Tidy up: chosen sections stand out, the others step back.
+:host(.tidy-chosen) .section-frame {
+  border-color: var(--hue);
+  box-shadow: 0 0 0 calc(4px / var(--board-zoom, 1)) color-mix(in srgb, var(--hue) 35%, transparent);
+}
+
+:host(.tidy-skipped) {
+  opacity: 0.5;
 }
