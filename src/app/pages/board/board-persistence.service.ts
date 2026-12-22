@@ -6,6 +6,9 @@ import { SecureStorageService } from '../../service/secure-storage.service';
  *  changes that failed to save are still offered after the next login. */
 export const BOARD_BACKUP_PREFIX = 'board_local_';
 
+/** localStorage key prefix of the open Ask AI questions of a board. */
+export const BOARD_ASK_PREFIX = 'board_ask_';
+
 /** What gets persisted locally for one board. */
 export interface PersistedBoard {
   savedAt: number;

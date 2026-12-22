@@ -156,6 +156,28 @@ export class BoardMainService {
     this.itemsChangedSubject.next();
   }
 
+  /** The notes on the screen, by id. */
+  readonly noteViews = new Map<string, { showsAllText(): boolean; grow(): void }>();
+
+  /** Changes text of notes from outside of them. Those that show all of their
+   *  text grow with it. */
+  changeText(notes: BoardItem[], change: () => void): void {
+    const growing = notes
+      .map((note) => this.noteViews.get(note.id))
+      .filter((view) => view?.showsAllText());
+    change();
+    this.notifyItemsChanged();
+    for (const view of growing) view!.grow();
+  }
+
+  // A note being edited keeps its text in the editor until it is closed. Code
+  // that reads or replaces note text from outside closes it first.
+  private readonly finishEditingSubject = new Subject<void>();
+  readonly finishEditing$ = this.finishEditingSubject.asObservable();
+  finishEditing(): void {
+    this.finishEditingSubject.next();
+  }
+
   // Cached board viewport size in screen px. Reading offsetWidth/offsetHeight
   // forces a synchronous layout, so isItemVisible() must NOT read them per call
   // (it runs for every element on every CD pass). Refreshed once per
@@ -444,6 +466,29 @@ export class BoardMainService {
     return (
       all.find((i) => i.serverId === id) ?? all.find((i) => i.id === id)
     );
+  }
+
+  /** Left edge of the board on the screen. */
+  get screenLeft(): number {
+    return this.boardRef?.nativeElement.getBoundingClientRect().left ?? 0;
+  }
+
+  /** Where a point of the board is on the screen. */
+  toScreen(x: number, y: number): { x: number; y: number } {
+    const rect = this.boardRef?.nativeElement.getBoundingClientRect();
+    return {
+      x: (rect?.left ?? 0) + (x - this.cameraX) * this.zoom,
+      y: (rect?.top ?? 0) + (y - this.cameraY) * this.zoom,
+    };
+  }
+
+  /** The point of the board at a place on the screen. */
+  toBoard(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.boardRef?.nativeElement.getBoundingClientRect();
+    return {
+      x: (clientX - (rect?.left ?? 0)) / this.zoom + this.cameraX,
+      y: (clientY - (rect?.top ?? 0)) / this.zoom + this.cameraY,
+    };
   }
 
   /** Called before the camera goes to an element. Set by BoardRevealService. */

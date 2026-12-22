@@ -1,216 +1,99 @@
-dialog {
-  width: min(1080px, calc(100vw - 2rem));
-  max-width: none;
-  max-height: calc(100dvh - 3rem);
-  padding: 0;
-  border: 1px solid var(--board-line);
-  border-radius: 12px;
-  background: var(--board-paper);
-  color: var(--bp-text);
-  box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.7);
-
-  &::backdrop { background: rgba(0, 0, 0, 0.45); }
-}
-
-.sheet {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 3rem);
-  outline: none;
-}
-
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
-  padding: 14px 18px 10px;
-
-  p {
-    flex: 1;
-    overflow: hidden;
-    min-width: 0;
-    color: var(--bp-text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-h2, h3, h4, p { margin: 0; font-size: 0.92rem; line-height: 1.4; }
-h2 { color: var(--bp-text); font-size: 1.05rem; font-weight: 600; }
-h3 { margin-bottom: 8px; color: var(--bp-text); font-weight: 600; }
-h4 { margin-bottom: 6px; color: var(--bp-text-muted); font-weight: 500; }
-
-.scroll {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-  padding: 0 18px;
-}
-
-.excerpt {
-  overflow: hidden;
-  max-height: 7.2em;
-  margin: 0 0 12px;
-  padding: 2px 0 2px 12px;
-  border-left: 2px solid var(--board-line);
-  color: var(--bp-text-muted);
-  font: 0.88rem/1.45 inherit;
-  font-family: inherit;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.outcome.is-old { opacity: 0.45; }
-
-section + section {
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--board-line);
-}
-
-.compare {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-
-  > div { min-width: 0; }
-}
-
-.diff,
-.look {
-  overflow: auto;
-  max-height: 52dvh;
-  border-radius: 8px;
-  background: var(--board-bg);
-}
-
-.diff {
-  padding: 6px 0;
-  font: 0.82rem/1.55 ui-monospace, 'Cascadia Code', Consolas, monospace;
-
-  .row {
-    display: grid;
-    grid-template-columns: 1.6rem 1fr;
-    min-height: 1.55em;
-
-    > i { font-style: normal; text-align: center; user-select: none; }
-    > span { min-width: 0; overflow-wrap: anywhere; tab-size: 4; white-space: pre-wrap; }
-  }
-
-  .same { color: var(--bp-text-muted); }
-  .removed { background: rgba(224, 92, 80, 0.16); }
-  .removed .changed { border-radius: 3px; background: rgba(224, 92, 80, 0.42); }
-  .added { background: rgba(94, 176, 110, 0.16); }
-  .added .changed { border-radius: 3px; background: rgba(94, 176, 110, 0.4); }
-
-  .skipped {
-    display: block;
-    padding: 2px 1.6rem;
-    color: var(--bp-text-muted);
-    opacity: 0.75;
-  }
-}
-
-.look {
-  // Overrides what a note needs to fill its box.
-  .content-editor {
-    height: auto;
-    padding: 12px 16px;
-    cursor: default;
-  }
-}
-
-.remark { padding: 4px 0 10px; }
-.notice { margin-top: 10px; color: var(--bp-amber); }
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0 4px;
-
-  &.all { margin: 0 0 14px; }
-}
-
-form { padding: 12px 18px 16px; }
-
-.error { margin-bottom: 8px; color: #f2958a; }
-
-textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 3.6rem;
-  max-height: 30dvh;
-  padding: 9px 12px;
-  border: 1px solid var(--board-line);
-  border-radius: 8px;
-  background: var(--board-bg);
-  color: var(--bp-text);
-  font: inherit;
-  font-size: 0.95rem;
-  line-height: 1.4;
-  resize: vertical;
-
-  &::placeholder { color: var(--bp-text-muted); }
-}
-
-.send {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  min-height: 36px;
-  margin-top: 10px;
-  color: var(--bp-text-muted);
-  font-size: 0.9rem;
+/* Over the chat and quiz panels, under every dialog. The order among the windows
+   stays in here. */
+.windows {
+  position: relative;
+  z-index: 1075;
 }
 
 button {
-  min-height: 36px;
-  padding: 0 14px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
   color: var(--bp-text);
   font: inherit;
-  font-size: 0.92rem;
   cursor: pointer;
 
-  &:hover:not(:disabled) { background: rgba(255, 255, 255, 0.13); }
-  &:disabled { opacity: 0.4; cursor: default; }
-
-  &.main {
-    background: var(--bp-mist);
-    color: var(--board-bg);
-    font-weight: 600;
-
-    &:hover:not(:disabled) { background: #fff; }
-  }
-
-  &.close { min-height: 30px; padding: 0 10px; background: none; }
+  &:hover { background: rgba(255, 255, 255, 0.08); }
+  &:focus-visible { outline: 2px solid var(--bp-flare); outline-offset: -2px; }
 }
 
-button:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid var(--bp-flare);
-  outline-offset: 1px;
+/* Questions going on without their window, above the AI button. */
+.hidden-asks {
+  position: fixed;
+  right: calc(1.25rem + var(--right-offset, 0px));
+  bottom: 5rem;
+  z-index: 1045;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.chip {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  max-width: min(300px, calc(100vw - 2.5rem));
+  border: 1px solid var(--board-line);
+  border-radius: 12px;
+  background: var(--board-paper);
+  box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.7);
+
+  button:not(:hover) { background: none; }
+
+  .open {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 9px 6px 9px 13px;
+    text-align: left;
+
+    > span { min-width: 0; }
+  }
+
+  app-svg-icon { flex: none; width: 18px; height: 18px; color: var(--bp-text-muted); }
+
+  b, small {
+    display: block;
+    overflow: hidden;
+    font-size: 0.9rem;
+    font-weight: 500;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small { color: var(--bp-text-muted); font-size: 0.82rem; font-weight: 400; }
+
+  .drop { min-width: 36px; padding: 0 10px; color: var(--bp-text-muted); font-size: 1.1rem; }
+
+  &.is-ready {
+    border-color: var(--bp-flare);
+
+    app-svg-icon { color: var(--bp-flare); }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chip.is-ready { animation: ready 0.5s ease-out; }
+}
+
+@keyframes ready {
+  from { transform: translateX(-14px); }
+  60% { transform: translateX(3px); }
 }
 
 @media (max-width: 760px) {
-  dialog { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
-  .sheet { max-height: calc(100dvh - 1rem); }
-  .compare { grid-template-columns: 1fr; }
-  .diff, .look { max-height: none; }
   button { min-height: 44px; }
 }
 
-/* The board's toolbar can make the page wider than a phone, so centring would push
-   the dialog off the screen. */
+/* The board's toolbar can make the page wider than a phone, so its right and
+   bottom edges may be off the screen. */
 @media (max-width: 640px) {
-  dialog {
-    width: calc(100vw - 2.5rem);
-    margin: 0.75rem auto auto 0.75rem;
+  .hidden-asks {
+    top: 4.75rem;
+    right: auto;
+    bottom: auto;
+    left: 0.75rem;
+    align-items: flex-start;
   }
 }

@@ -23,7 +23,11 @@ import { NavbarService } from '../../helpers/navbar/navbar.service';
 import { BoardMainService } from './board-main.service';
 import { BoardTidyService } from './board-tidy/board-tidy.service';
 import { BoardTidyComponent } from './board-tidy/board-tidy.component';
+import { BoardNoteStyleComponent } from './board-note-style/board-note-style.component';
+import { styleOf, withStyle } from './board-note/note-style';
+import { Box, square, squareAround } from './new-item-rect';
 import { BoardAskComponent } from './board-ask/board-ask.component';
+import { BoardAskService } from './board-ask/board-ask.service';
 import { BoardOutlineComponent } from './board-outline/board-outline.component';
 import { BoardToolsComponent } from './board-tools/board-tools.component';
 import { BoardApiService } from './board-api.service';
@@ -126,6 +130,7 @@ interface ChatThreadEntry {
     BoardAskComponent,
     BoardOutlineComponent,
     BoardToolsComponent,
+    BoardNoteStyleComponent,
   ],
   templateUrl: './board.component.html',
   styleUrls: ['./board.component.scss'],
@@ -395,6 +400,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     private router: Router,
     public reveal: BoardRevealService,
     public tidy: BoardTidyService,
+    private ask: BoardAskService,
     private ngZone: NgZone,
   ) {
     this.boards$ = this.boardSearchService.boards$;
@@ -867,6 +873,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       }
       this.viewStateReady = true;
       this.saveViewState();
+      // Last: its windows lie next to their notes.
+      await this.ask.enterBoard(board.id);
     } catch (e) {
       console.error('Failed to load board', e);
     }
@@ -1246,6 +1254,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit() {
+    this.editorPrefs.load();
+
     // Any geometry change (create, move, resize, undo/redo) may nest a section
     // inside another — keep the smaller-above-bigger stacking rule enforced.
     this.mainBoardService.itemsChanged$
@@ -1299,6 +1309,9 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       .subscribe((req) => {
         this.lastWorldX = req.worldX;
         this.lastWorldY = req.worldY;
+        // Without a mouse nothing moves from here on.
+        this.lastMouseClientX = req.clientX;
+        this.lastMouseClientY = req.clientY;
 
         this.ctxMenu.x = req.clientX;
         this.ctxMenu.y = req.clientY;
@@ -1438,18 +1451,26 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.drawings.push(drawing);
   }
 
+  /** Where to put a new note or section: a square around the mouse, or around the
+   *  place the menu was opened when it would cover something at the mouse. It has
+   *  the same size on the screen at any zoom, less where others are close. */
+  private newItemRect(worldX: number, worldY: number, wanted: number): Box {
+    const { zoom } = this.mainBoardService;
+    const size = { wanted: wanted / zoom, smallest: 110 / zoom, gap: 12 / zoom };
+    const items = [...this.notes, ...this.images].filter((i) => !i.hidden);
+    const mouse = this.mainBoardService.toBoard(this.lastMouseClientX, this.lastMouseClientY);
+    return (
+      squareAround(mouse.x, mouse.y, size, items, this.sections) ??
+      squareAround(worldX, worldY, size, items, this.sections) ??
+      square(worldX, worldY, size.smallest)
+    );
+  }
+
   private createSectionAt(worldX: number, worldY: number): void {
     if (!this.selectedBoard) return;
 
-    const zoom = this.mainBoardService.zoom;
-    const width = 1350 / zoom;
-    const height = 900 / zoom;
-    const section = BoardSection.newSection(
-      worldX - width / 2,
-      worldY - height / 2,
-      width,
-      height,
-    );
+    const { x, y, width, height } = this.newItemRect(worldX, worldY, 340);
+    const section = BoardSection.newSection(x, y, width, height);
 
     this.sections.push(section);
     this.restackSections();
@@ -1467,15 +1488,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   private createNoteAt(worldX: number, worldY: number): void {
     if (!this.selectedBoard) return;
 
-    const zoom = this.mainBoardService.zoom;
-    const size = 450 / zoom;
-    const note = BoardNote.newNote(
-      worldX - size / 2,
-      worldY - size / 2,
-      size,
-      size,
-      this.editorPrefs.lastFontSize,
-    );
+    const { x, y, width, height } = this.newItemRect(worldX, worldY, 240);
+    const note = BoardNote.newNote(x, y, width, height, this.editorPrefs.newNote);
 
     this.notes.push(note);
     this.notesMap.set(note.id, note);
@@ -1486,7 +1500,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       this.cdr.detectChanges();
       this.mainBoardService.noteComponents = this.noteComponents?.toArray() ?? [];
       const noteComp = this.noteComponents?.find(c => c.tile.id === note.id);
-      noteComp?.focus();
+      noteComp?.start();
     });
   }
 
@@ -1677,6 +1691,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
         }
         // Links use the lasting id from now on; step 3 saves the notes changed.
         this.reveal.remapIds(newIds);
+        this.ask.saveSoon();
       }
 
       // 3. Update dirty existing elements. Each is isolated.
@@ -4091,20 +4106,6 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   readonly codeLanguages = CODE_LANGUAGES;
 
-  /** User-configurable base font size for notes (Options popup). */
-  get defaultNoteFontSize(): number {
-    return this.editorPrefs.defaultNoteFontSize;
-  }
-  setDefaultNoteFontSize(v: number | string): void {
-    const px = typeof v === 'number' ? v : parseInt(v, 10);
-    if (Number.isFinite(px) && px > 0) {
-      this.editorPrefs.defaultNoteFontSize = px;
-      // The size is a host binding on every (OnPush) note — mark them all.
-      this.mainBoardService.notifyItemsChanged();
-      this.cdr.detectChanges();
-    }
-  }
-
   preserveSelectionMousedown(ev: MouseEvent): void {
     const t = ev.target as HTMLElement | null;
     // Only guard the drag chrome (header bar / resize handle): a mousedown there
@@ -4285,9 +4286,9 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       case 'create_note': {
         const g = this.resolveCreateGeometry(a);
         const note = BoardNote.newNote(
-          g.x, g.y, g.width, g.height, this.editorPrefs.lastFontSize,
+          g.x, g.y, g.width, g.height, this.editorPrefs.newNote,
         );
-        note.content = structuredClone(a.content);
+        note.content = withStyle(structuredClone(a.content), this.editorPrefs.newNote);
         this.notes.push(note);
         this.notesMap.set(note.id, note);
         this.bringToFront(note);
@@ -4304,7 +4305,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
         const note = this.resolveNote(a.id);
         if (!note) { pa.status = 'rejected'; this.cdr.detectChanges(); return; }
         pa.prevContent = note.content;
-        note.content = structuredClone(a.content);
+        const content = withStyle(structuredClone(a.content), styleOf(note.content));
+        this.mainBoardService.changeText([note], () => (note.content = content));
         break;
       }
       case 'move_note': {

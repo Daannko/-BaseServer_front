@@ -1,0 +1,75 @@
+<h3>New notes</h3>
+<p>Notes you already have don't change</p>
+
+@for (line of lines; track line.key) {
+  @let style = note()[line.key];
+  <fieldset>
+    <legend>{{ line.label }}</legend>
+    <input
+      #size
+      type="number"
+      min="6"
+      max="200"
+      [attr.aria-label]="line.label + ', text size'"
+      title="Text size"
+      [value]="style.size"
+      (change)="setSize(line.key, size)"
+    />
+    <div class="aligns" role="group" aria-label="Alignment">
+      @for (align of aligns; track align) {
+        <button
+          type="button"
+          [title]="'Align ' + align"
+          [attr.aria-label]="'Align ' + align"
+          [attr.aria-pressed]="style.align === align"
+          (click)="setLine(line.key, { align })"
+        >
+          <app-svg-icon [icon]="'editor-align' + align"></app-svg-icon>
+        </button>
+      }
+    </div>
+    <button
+      type="button"
+      class="bold"
+      title="Bold"
+      aria-label="Bold"
+      [attr.aria-pressed]="style.bold"
+      (click)="setLine(line.key, { bold: !style.bold })"
+    >B</button>
+    <input
+      #color
+      type="color"
+      title="Text color"
+      [attr.aria-label]="line.label + ', text color'"
+      [value]="style.color ?? '#ffffff'"
+      (input)="setLine(line.key, { color: color.value })"
+    />
+    @if (style.color) {
+      <button type="button" class="reset" (click)="setLine(line.key, { color: null })">Normal color</button>
+    }
+  </fieldset>
+  @if (line.key === 'title') {
+    <label>
+      Empty lines after it
+      <input
+        #gap
+        type="number"
+        min="0"
+        [max]="maxGap"
+        [value]="note().gap"
+        (change)="setGap(gap)"
+      />
+    </label>
+  }
+}
+
+<!-- Real note markup, so it looks like a note. New notes are empty. -->
+<div class="preview" [style]="vars()" aria-hidden="true">
+  <div class="content-editor content-static">
+    <div class="ProseMirror tiptap">
+      <p [style.font-weight]="note().title.bold ? 700 : null">First line</p>
+      @for (line of gapLines(); track $index) {<p><br /></p>}
+      <p [style.font-weight]="note().text.bold ? 700 : null">Text of the note</p>
+    </div>
+  </div>
+</div>

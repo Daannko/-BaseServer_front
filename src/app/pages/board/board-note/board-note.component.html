@@ -12,6 +12,7 @@
   (rectChange)="onTileWorldRectChange($event)"
   (resizeEnd)="onResizeEnd()"
   class="board-item"
+  [style]="styleVars"
   [class.dbg-no-radius]="debug.disableRadius"
   [style.--tile-w]="tile.width + 'px'"
   [style.--tile-h]="tile.height + 'px'"

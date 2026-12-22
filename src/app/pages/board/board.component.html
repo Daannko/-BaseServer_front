@@ -70,19 +70,7 @@
         </button>
       </div>
 
-      <div class="options-item options-item--field">
-        <span class="options-item-title">Default text size</span>
-        <span class="options-item-subtitle">Base size for new notes &amp; empty lines</span>
-        <input
-          class="options-num-input"
-          type="number"
-          min="6"
-          max="200"
-          [ngModel]="defaultNoteFontSize"
-          (ngModelChange)="setDefaultNoteFontSize($event)"
-          (click)="$event.stopPropagation()"
-        />
-      </div>
+      <app-board-note-style></app-board-note-style>
 
       <label class="options-item options-item--field">
         <span class="options-item-title">Spell check</span>
@@ -216,7 +204,11 @@
     (actualSize)="actualSize()"
     (wholeBoard)="wholeBoard()"
   ></app-board-tools>
-  <app-board-ask></app-board-ask>
+  <!-- Out of the way of the board search, without losing its windows -->
+  <app-board-ask
+    [style.visibility]="isSearchOpen ? 'hidden' : null"
+    [rightOffset]="chatOpen ? aiPanelWidth : 0"
+  ></app-board-ask>
   <app-board-tidy [style.--right-offset.px]="chatOpen ? aiPanelWidth : 0"></app-board-tidy>
 
   <!-- AI chat toggle (floating) -->

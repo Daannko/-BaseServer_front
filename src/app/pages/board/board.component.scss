@@ -363,7 +363,7 @@
 .restore-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 1090;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1011,6 +1011,8 @@ p {
 }
 
 .options-popup {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-width: thin;
   width: 320px;
   max-width: calc(100vw - 3rem);
   max-height: 100%;
@@ -1225,33 +1227,6 @@ label.options-item--field {
   &:disabled {
     opacity: 0.45;
     cursor: not-allowed;
-  }
-}
-
-.options-num-input {
-  position: absolute;
-  top: 50%;
-  right: 0.75rem;
-  transform: translateY(-50%);
-  width: 64px;
-  padding: 5px 8px;
-  border-radius: 12px;
-  border: 1px solid var(--bp-border, rgba(255, 255, 255, 0.15));
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--bp-text, #eee);
-  font-size: 0.9rem;
-  text-align: center;
-  outline: none;
-  -moz-appearance: textfield;
-
-  &::-webkit-outer-spin-button,
-  &::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-
-  &:focus {
-    border-color: var(--bp-amber, #f0a36b);
   }
 }
 

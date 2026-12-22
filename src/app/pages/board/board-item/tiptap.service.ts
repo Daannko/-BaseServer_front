@@ -41,6 +41,7 @@ import {
   PersistentSelectionKey,
 } from '../../../helpers/tiptap/PersistentSelector';
 import type { BoardItem } from './board-item.data';
+import { NoteStyling } from '../board-note/note-style';
 import { BoardLink, EmptyLineFontSize, NoteToggle, TabIndent } from './tiptap.extension';
 import { BoardReveal } from './reveal-mark';
 import { Autocorrect } from './autocorrect';
@@ -312,6 +313,8 @@ export class TiptapService {
     this.contentEditor = new Editor({
       element: contentElement,
       extensions: [
+        // First here runs last: Enter goes to lists and code fences before it.
+        NoteStyling,
         StarterKit.configure({ code: false, codeBlock: false }),
         // tiptap's default Code mark sets `excludes: '_'`, which strips every
         // other mark (incl. textStyle carrying fontSize/color) the moment code

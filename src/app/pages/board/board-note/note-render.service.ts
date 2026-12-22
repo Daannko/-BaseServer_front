@@ -18,6 +18,7 @@ import { BoardLink, NoteToggle } from '../board-item/tiptap.extension';
 import { BoardReveal } from '../board-item/reveal-mark';
 import { NoteTable } from '../board-item/table-tools';
 import { HighlightedCodeBlock, lowlight } from '../board-item/tiptap.service';
+import { NoteStyling } from './note-style';
 
 /**
  * Renders a note's ProseMirror JSON to static HTML that looks IDENTICAL to the
@@ -36,6 +37,7 @@ import { HighlightedCodeBlock, lowlight } from '../board-item/tiptap.service';
 @Injectable({ providedIn: 'root' })
 export class NoteRenderService {
   private readonly extensions = [
+    NoteStyling,
     StarterKit.configure({ code: false, codeBlock: false }),
     Code,
     HighlightedCodeBlock.configure({ lowlight, defaultLanguage: 'plaintext' }),

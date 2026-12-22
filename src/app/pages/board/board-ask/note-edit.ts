@@ -1,6 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import { Fragment, Node as PMNode, Schema, Slice } from '@tiptap/pm/model';
-import type { Selection } from '@tiptap/pm/state';
+import { Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import { align, gaps, words } from './align';
@@ -99,6 +99,27 @@ export function selectedPart(doc: PMNode, selection: Selection): Target | null {
     if (!first.isTextblock || !last.isTextblock) target.focus = focus;
   }
   return target;
+}
+
+/** The same text selected in a later version of the note. Null when the note was
+ *  edited on both sides of it, or across one of its ends. */
+export function followSelection(before: PMNode, now: PMNode, selection: Selection): Selection | null {
+  const start = before.content.findDiffStart(now.content);
+  if (start === null) return Selection.fromJSON(now, selection.toJSON());
+  let { a: end, b: endNow } = before.content.findDiffEnd(now.content)!;
+  // Repeated text can make the two ends cross.
+  const overlap = start - Math.min(end, endNow);
+  if (overlap > 0) {
+    end += overlap;
+    endNow += overlap;
+  }
+  const { from, to } = selection;
+  const isBefore = end <= from;
+  const isInside = start >= from && end <= to;
+  if (start >= to) return Selection.fromJSON(now, selection.toJSON());
+  if ((!isBefore && !isInside) || !(selection instanceof TextSelection)) return null;
+  const shift = endNow - end;
+  return TextSelection.create(now, isBefore ? from + shift : from, to + shift);
 }
 
 function selectedCells(doc: PMNode, selection: CellSelection): Target {

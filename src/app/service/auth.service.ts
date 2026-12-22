@@ -22,7 +22,8 @@ import { Router } from '@angular/router';
 import { SnackBarService } from './snackbar.service';
 import { response } from 'express';
 import { environment } from '../../environments/environment';
-import { BOARD_BACKUP_PREFIX } from '../pages/board/board-persistence.service';
+import { EDITOR_PREFS_PREFIX } from '../pages/board/board-editor-prefs.service';
+import { BOARD_ASK_PREFIX, BOARD_BACKUP_PREFIX } from '../pages/board/board-persistence.service';
 
 @Injectable({
   providedIn: 'root',
@@ -84,8 +85,13 @@ export class AuthService {
   logout(expired = false) {
     window.sessionStorage.clear();
     // Keep board backups: they hold changes that never reached the server.
+    // Open AI questions stay too when it was the session that ran out.
     for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(BOARD_BACKUP_PREFIX)) localStorage.removeItem(key);
+      const isKept =
+        key.startsWith(BOARD_BACKUP_PREFIX) ||
+        key.startsWith(EDITOR_PREFS_PREFIX) ||
+        (expired && key.startsWith(BOARD_ASK_PREFIX));
+      if (!isKept) localStorage.removeItem(key);
     }
     this.firstLogin = false;
     // An expired session makes this call fail too: go to login either way.

@@ -19,6 +19,7 @@ import { BoardNote, NoteOptions, DEFAULT_NOTE_OPTIONS } from './board-note.data'
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import type { Editor } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { SvgIconComponent } from '../../../helpers/svg-icon/svg-icon.component';
 import { QuerySelectComponent } from '../../common/query-select/query-select.component';
 import { ColorPaletteComponent, DEFAULT_PALETTE_COLORS } from '../../common/color-palette/color-palette.component';
@@ -38,7 +39,9 @@ import { EditorPrefsService } from '../board-editor-prefs.service';
 import { BoardDebugService } from '../board-debug.service';
 import { extractPlainText, toggleDetailsAt } from '../../../helpers/rich-text.util';
 import { NoteRenderService } from './note-render.service';
+import { NoteStyle, styleOf, styleVars } from './note-style';
 import { readingOrder } from '../board-clipboard';
+import type { Anchor } from '../board-ask/ask-session';
 import { BoardAskService } from '../board-ask/board-ask.service';
 import { pastePlainText } from '../board-item/plain-paste';
 import { SnackBarService } from '../../../service/snackbar.service';
@@ -304,14 +307,21 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
       this.main.itemsChanged$,
       this.selection.changed$,
     ).subscribe(() => this.cdr.markForCheck());
+    this.externalChanges.add(this.main.finishEditing$.subscribe(() => this.exitEditMode()));
   }
 
   private externalChanges: Subscription;
 
-  /** Base font size for text with no explicit size mark — the user-configurable
-   *  default (Options popup). Explicit per-run fontSize marks still override it. */
-  @HostBinding('style.--note-font-size') get noteBaseFontSize() {
-    return `${this.editorPrefs.defaultNoteFontSize}px`;
+  private _styleVars: Record<string, string> | null = null;
+  private _styleVarsOf: NoteStyle | null = null;
+  /** Looks of text without a style of its own. */
+  get styleVars(): Record<string, string> {
+    const style = styleOf(this.tile.content);
+    if (!this._styleVars || style !== this._styleVarsOf) {
+      this._styleVars = styleVars(style, this.editorPrefs.oldNoteFontSize);
+      this._styleVarsOf = style;
+    }
+    return this._styleVars;
   }
 
   /** True while a live tiptap editor is mounted on this note (i.e. it's being
@@ -356,8 +366,57 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
 
   clearSelectionHighlight() { this.tiptap.clearSelectionHighlight(); }
 
-  focus() {
-    this.enterEditMode();
+  /** Starts editing a note that was just made. */
+  start() {
+    this.enterEditMode(undefined, 'start');
+    this.grow();
+  }
+
+  // ── Growing with the text ─────────────────────────────────────────────────
+
+  /** False when part of the text is below the bottom edge. */
+  showsAllText(): boolean {
+    return this.hiddenHeight() <= 1;
+  }
+
+  /** Makes the note a little higher than its text, if it is too low for it. */
+  grow(): void {
+    this.cdr.detectChanges();
+    const hidden = this.hiddenHeight();
+    if (hidden <= 0) return;
+    this.tile.height += hidden + 8;
+    // The board sets this too, but later than the text is measured again.
+    this.host.nativeElement.style.height = `${this.tile.height}px`;
+    this.main.bumpGeometry();
+    this.cdr.detectChanges();
+  }
+
+  private hiddenHeight(): number {
+    const body = this.host.nativeElement.querySelector<HTMLElement>('.note-body');
+    const text = body?.querySelector('.content-editor');
+    if (!body || !text) return 0;
+    // The browser does not lay out text that is off the screen.
+    body.style.contentVisibility = 'visible';
+    const hidden = text.scrollHeight - text.clientHeight;
+    body.style.contentVisibility = '';
+    return hidden;
+  }
+
+  /** Whether the text fitted at the last change of the text or the size. */
+  private fits = true;
+
+  /** The note grows while text is typed. One that hides some of its text was
+   *  made that small by the user, and stays so. */
+  private growWhileEditing(editor: Editor): void {
+    this.fits = this.showsAllText();
+    let toggles = openToggles(editor.state.doc);
+    editor.on('update', () => {
+      // A note makes room for an open toggle by itself, until it is closed.
+      const before = toggles;
+      toggles = openToggles(editor.state.doc);
+      if (this.fits && toggles === before) this.grow();
+      this.fits = this.showsAllText();
+    });
   }
 
   @HostListener('document:mousedown', ['$event'])
@@ -402,6 +461,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
 
   ngAfterViewInit() {
     this.debug.tickMount();
+    this.main.noteViews.set(this.tile.id, this);
     // No editor is created up front: unfocused notes render static HTML
     // (see renderedHtml / template). A live editor is mounted only on demand in
     // enterEditMode() — so the board holds at most one contentEditable at a time
@@ -499,16 +559,35 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     if (text) label = 'Ask AI about the selected text';
     else if (notes.length > 1) label = `Ask AI about ${notes.length} notes`;
     const range = text ? selection!.toJSON() : null;
+    const anchor = text ? this.selectionAnchor() : null;
     return {
       label,
       icon: 'ai-sparkle',
       action: () => {
-        // Saves what was typed; the dialog works on the note's content.
+        // Saves what was typed; the window works on the note's content.
         this.exitEditMode();
         // Same selection again: puts the board's toolbar in place of the note's.
         this.selection.set(this.selection.items);
-        this.ask.open(text || notes.length < 2 ? [this.tile as BoardNote] : readingOrder(notes), range);
+        this.ask.open(text || notes.length < 2 ? [this.tile as BoardNote] : readingOrder(notes), range, anchor);
       },
+    };
+  }
+
+  /** Where the selected text is in the note. */
+  private selectionAnchor(): Anchor {
+    const { view } = this.contentEditor;
+    const { from, to } = view.state.selection;
+    const [start, end] = [view.domAtPos(from), view.domAtPos(to)];
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    const rect = range.getBoundingClientRect();
+    const corner = this.main.toScreen(this.tile.x, this.tile.y);
+    const inNote = (px: number, origin: number) => (px - origin) / this.main.zoom;
+    return {
+      top: inNote(rect.top, corner.y),
+      left: inNote(rect.left, corner.x),
+      right: inNote(rect.right, corner.x),
     };
   }
 
@@ -582,7 +661,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
   /** Mount a live tiptap editor on this note and focus it. No-op if already
    *  editing or if a perf-debug flag disables editors. `event` is the click that
    *  opened the editor, so the caret can land where the user clicked. */
-  enterEditMode(event?: MouseEvent): void {
+  enterEditMode(event?: MouseEvent, caret: 'start' | 'end' = 'end'): void {
     if (this.isEditing) return;
     if (
       this.debug.renderFlatSquares ||
@@ -610,7 +689,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
       if (coords) {
         ed.chain().setTextSelection(coords.pos).focus(undefined, { scrollIntoView: false }).run();
       } else {
-        ed.chain().focus('end', { scrollIntoView: false }).run();
+        ed.chain().focus(caret, { scrollIntoView: false }).run();
       }
     }
     this.requestNavbar(this.navbarContentTemplate);
@@ -654,6 +733,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
       contentElement: this.contentElement.nativeElement,
     });
     if (this.tiptap.contentEditor) {
+      this.growWhileEditing(this.tiptap.contentEditor);
       this.reveal.editors.set(this.tile.id, this.tiptap.contentEditor);
     }
     this.editInitialJson = JSON.stringify(
@@ -783,6 +863,7 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
 
   ngOnDestroy() {
     this.debug.tickDestroy();
+    if (this.main.noteViews.get(this.tile.id) === this) this.main.noteViews.delete(this.tile.id);
     this.externalChanges.unsubscribe();
     clearTimeout(this.deleteConfirmTimeout);
     this.removeDocumentMouseUp?.();
@@ -822,9 +903,18 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
 
   onResizeEnd() {
     this.snap.clearGuides();
+    this.fits = this.showsAllText();
     if (this.gestureBefore) { this.history.pushRect(this.tile, this.gestureBefore); this.gestureBefore = null; }
   }
 
+}
+
+function openToggles(doc: PMNode): number {
+  let open = 0;
+  doc.descendants((node) => {
+    if (node.type.name === 'details' && node.attrs['open']) open++;
+  });
+  return open;
 }
 
 /** Key of the show/hide text under the mouse, or null. */

@@ -1,6 +1,7 @@
 import { BoardItem, BoardItemSnapshot } from '../board-item/board-item.data';
 import type { Note } from '../models/element.model';
 import { emptyDoc } from '../../../helpers/rich-text.util';
+import { NewNote, newNoteDoc } from './note-style';
 
 export interface NoteOptions {
   padding?: number | null;
@@ -17,21 +18,18 @@ export class BoardNote extends BoardItem {
 
   private static readonly FONT_REF_PX = 25;
 
-  /** Base text size for runs that carry no explicit fontSize mark (i.e. an
-   *  empty note). Set at creation from the user's last-used size — NOT derived
-   *  from the note's dimensions. Resizing the note does NOT rescale the text. */
+  /** Text size at creation. What is shown comes from the style in the content. */
   fontSize: number = BoardNote.FONT_REF_PX;
 
   static newNote(
-    x: number, y: number, width: number, height: number,
-    fontSize: number = BoardNote.FONT_REF_PX,
+    x: number, y: number, width: number, height: number, start: NewNote,
   ): BoardNote {
     const note = new BoardNote(
       globalThis.crypto.randomUUID(),
       x, y, width, height,
-      emptyDoc(), emptyDoc(),
+      emptyDoc(), newNoteDoc(start),
     );
-    note.fontSize = fontSize;
+    note.fontSize = start.text.size;
     return note;
   }
 

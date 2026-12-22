@@ -1,0 +1,148 @@
+<!-- Keys, copies and pastes in here must not reach the board's shortcuts. -->
+<section
+  #window
+  class="window"
+  role="dialog"
+  [attr.aria-label]="'Ask AI: ' + session().title()"
+  [class.is-placed]="session().place()"
+  [style.left.px]="at().x"
+  [style.top.px]="at().y"
+  [style.--top.px]="at().y"
+  [style.width.px]="width()"
+  [style.z-index]="session().layer()"
+  (pointerdown)="service.toFront(session())"
+  (keydown)="onKey($event)"
+  (keyup)="$event.stopPropagation()"
+  (copy)="$event.stopPropagation()"
+  (paste)="$event.stopPropagation()"
+>
+  @if (session(); as ask) {
+    <header (pointerdown)="startDrag($event)">
+      <h2>Ask AI</h2>
+      <p>
+        @if (ask.parts().length > 1) {
+          About {{ ask.parts().length }} notes:
+          @for (part of ask.parts(); track part.id; let last = $last) {<span>{{ part.title }}{{ last ? '' : ', ' }}</span>}
+        } @else {
+          {{ ask.isSelection ? 'About the selected text in' : 'About' }}
+          <button type="button" class="link" title="Show this note on the board" (click)="goTo(ask.parts()[0].from.noteId)">{{ ask.title() }}</button>
+        }
+      </p>
+      @if (ask.isUsed()) {
+        <button type="button" class="quiet" title="Fold into a button on the right" (click)="service.hide(ask)">Hide</button>
+      }
+      <button type="button" class="quiet" (click)="service.close(ask)">Close</button>
+    </header>
+
+    <div class="scroll">
+      @if (!ask.outcome() && ask.excerpt()) {
+        <pre class="excerpt">{{ ask.excerpt() }}</pre>
+      }
+
+      @if (ask.outcome(); as out) {
+        <div class="outcome" [class.is-old]="ask.waiting()">
+          @if (ask.question()) { <p class="question">{{ ask.question() }}</p> }
+          @if (out.type === 'answer') {
+            <div class="look" [style.zoom]="out.look.zoom" [style.--note-font-size.px]="out.look.size" (click)="$event.preventDefault()">
+              <div class="content-editor content-static"><div class="ProseMirror tiptap" [innerHTML]="out.look.html"></div></div>
+            </div>
+            <div class="actions">
+              @if (ask.parts().length === 1) {
+                <button type="button" class="main" (click)="insertBelow(ask, out.doc)">Insert below</button>
+              }
+              <button type="button" (click)="copyAnswer(ask, out.doc)">Copy</button>
+              <button type="button" (click)="service.close(ask)">Discard</button>
+            </div>
+          } @else {
+            @if (out.message) { <p class="remark">{{ out.message }}</p> }
+            @if (!out.groups.length) {
+              <p class="remark">No changes suggested. Say what you want in other words, or close this.</p>
+            }
+            @if (ask.openFixes().length > 1) {
+              <div class="actions all">
+                <button type="button" class="main" (click)="replace(ask, ask.openFixes())">Replace all {{ ask.openFixes().length }}</button>
+              </div>
+            }
+            @for (group of ask.openGroups(); track group.part.id) {
+              <section class="group">
+                @if (ask.parts().length > 1) {
+                  <h3><button type="button" title="Show this note on the board" (click)="goTo(group.part.from.noteId)">{{ group.part.title }}</button></h3>
+                }
+                @for (fix of group.fixes; track fix) {
+                  <article>
+                    @if (fix.why) { <h4>{{ fix.why }}</h4> }
+                    <div class="compare" [class.has-look]="fix.look">
+                      <div class="diff">
+                        @for (row of fix.rows; track $index) {
+                          <div class="row" [class]="row.kind">
+                            @switch (row.kind) {
+                              @case ('skipped') { <span>{{ row.count }} lines without changes</span> }
+                              @default {
+                                <i [attr.aria-label]="row.kind === 'same' ? null : row.kind">{{ row.kind === 'removed' ? '−' : row.kind === 'added' ? '+' : '' }}</i>
+                                <span>@for (piece of row.parts; track $index) {<span [class.changed]="piece.changed">{{ piece.text }}</span>}</span>
+                              }
+                            }
+                          </div>
+                        }
+                      </div>
+                      @if (fix.look; as look) {
+                        <div>
+                          <h5>How it will look</h5>
+                          <div class="look" [style.zoom]="look.zoom" [style.--note-font-size.px]="look.size" (click)="$event.preventDefault()">
+                            <div class="content-editor content-static"><div class="ProseMirror tiptap" [innerHTML]="look.html"></div></div>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                    @for (notice of fix.notices; track notice) {
+                      <p class="notice">{{ notice }}</p>
+                    }
+                    <div class="actions">
+                      @if (fix.result) {
+                        <button type="button" class="main" (click)="replace(ask, [fix])">Replace</button>
+                      }
+                      <button type="button" (click)="copyFix(ask, fix)">Copy only</button>
+                      <button type="button" (click)="discard(ask, fix)">Discard</button>
+                    </div>
+                  </article>
+                }
+              </section>
+            }
+          }
+        </div>
+      }
+    </div>
+
+    <form (submit)="$event.preventDefault(); send(ask)">
+      @if (ask.error()) { <p class="error" role="alert">{{ ask.error() }}</p> }
+      @if (!ask.outcome() || presetsOpen() || ask.preset()) {
+        <div class="presets" role="group" aria-label="Ready-made questions">
+          @for (preset of ask.presets(); track preset.id) {
+            <button type="button" [attr.aria-pressed]="ask.preset() === preset" (click)="choose(preset)">{{ preset.label }}</button>
+          }
+        </div>
+      }
+      <textarea
+        #input
+        rows="2"
+        maxlength="4000"
+        [value]="ask.instruction()"
+        [placeholder]="placeholder()"
+        aria-label="Your question or change"
+        (input)="ask.instruction.set(input.value)"
+        (keydown)="onInputKey($event, ask)"
+      ></textarea>
+      <div class="send">
+        @if (ask.waiting()) {
+          <span role="status">Waiting for the AI, {{ ask.seconds() }} s</span>
+          <button type="button" (click)="ask.cancel()">Cancel</button>
+        } @else {
+          @if (ask.outcome()) {
+            <button type="button" class="quiet more" [attr.aria-expanded]="presetsOpen()" (click)="presetsOpen.set(!presetsOpen())">Ready-made questions</button>
+          }
+          <button type="submit" [class.main]="!ask.outcome()" [disabled]="!ask.canSend()">Ask</button>
+        }
+      </div>
+    </form>
+  }
+</section>

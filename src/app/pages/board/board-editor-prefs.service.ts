@@ -1,25 +1,25 @@
-import { Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable, signal } from '@angular/core';
+import { catchError, debounceTime, EMPTY, Subject, switchMap } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import type { NewNote } from './board-note/note-style';
 
-/**
- * Editor preferences shared across every note/section editor (root singleton,
- * so the value survives switching between elements and full reloads).
- *
- * `lastFontSize` is the font size the user last applied anywhere. New empty
- * elements and freshly-emptied ones default to it — instead of a size-derived
- * value — so the size you were just working in carries over to the next item.
- */
+/** localStorage key prefix of these settings. Logout keeps them. */
+export const EDITOR_PREFS_PREFIX = 'board.editor.';
+
+/** Settings of the note editors, from the Options popup. Kept in this browser,
+ *  the look of new notes also in the user's account. */
 @Injectable({ providedIn: 'root' })
 export class EditorPrefsService {
-  private static readonly KEY = 'board.editor.lastFontSize';
-  /** Fallback before the user has set any size (matches the old base note size). */
-  static readonly DEFAULT_FONT_SIZE = 25;
+  private static readonly NEW_NOTE_KEY = EDITOR_PREFS_PREFIX + 'newNote';
+  /** Set while the account does not have the last change yet. */
+  private static readonly NEW_NOTE_UNSAVED_KEY = EDITOR_PREFS_PREFIX + 'newNoteUnsaved';
+  private static readonly OLD_NOTE_SIZE_KEY = EDITOR_PREFS_PREFIX + 'defaultNoteFontSize';
 
-  private static readonly DEFAULT_KEY = 'board.editor.defaultNoteFontSize';
-
-  private static readonly SPELLCHECK_KEY = 'board.editor.spellcheck';
-  private static readonly AUTOCORRECT_KEY = 'board.editor.autocorrect';
-  private static readonly CODE_SIZE_KEY = 'board.editor.codeBlockFontSize';
-  private static readonly CODE_LANGUAGE_KEY = 'board.editor.codeBlockLanguage';
+  private static readonly SPELLCHECK_KEY = EDITOR_PREFS_PREFIX + 'spellcheck';
+  private static readonly AUTOCORRECT_KEY = EDITOR_PREFS_PREFIX + 'autocorrect';
+  private static readonly CODE_SIZE_KEY = EDITOR_PREFS_PREFIX + 'codeBlockFontSize';
+  private static readonly CODE_LANGUAGE_KEY = EDITOR_PREFS_PREFIX + 'codeBlockLanguage';
 
   private _spellcheck = read(EditorPrefsService.SPELLCHECK_KEY) === '1';
   private _autocorrect = read(EditorPrefsService.AUTOCORRECT_KEY) === '1';
@@ -62,55 +62,76 @@ export class EditorPrefsService {
     write(EditorPrefsService.CODE_LANGUAGE_KEY, this._codeBlockLanguage);
   }
 
-  private _lastFontSize = this.load();
-  private _defaultNoteFontSize = this.loadDefault();
+  /** Text size (px) of notes without a style of their own: the ones from before
+   *  new notes had one. It could be set once, and they keep it. */
+  readonly oldNoteFontSize =
+    parseInt(read(EditorPrefsService.OLD_NOTE_SIZE_KEY) ?? '', 10) || 25;
 
-  /** Base font size (px) for a note's text that carries no explicit size mark —
-   *  i.e. new notes / fresh lines. User-configurable (Options popup). */
-  get defaultNoteFontSize(): number {
-    return this._defaultNoteFontSize;
+  private readonly http = inject(HttpClient);
+  private readonly url = `${environment.apiUrl}/board/preferences`;
+  private readonly newNoteChanged = new Subject<void>();
+  private readonly _newNote = signal(this.readNewNote());
+
+  constructor() {
+    this.newNoteChanged
+      .pipe(
+        // Picking a color changes it many times a second.
+        debounceTime(400),
+        // A failed save stays marked and is sent again by the next load.
+        switchMap(() =>
+          this.http
+            .put(`${this.url}/new-note`, this._newNote())
+            .pipe(catchError(() => EMPTY)),
+        ),
+      )
+      .subscribe(() => write(EditorPrefsService.NEW_NOTE_UNSAVED_KEY, null));
   }
 
-  set defaultNoteFontSize(px: number) {
-    if (!Number.isFinite(px) || px <= 0) return;
-    this._defaultNoteFontSize = Math.round(px);
+  /** What a new note starts as. */
+  get newNote(): NewNote {
+    return this._newNote();
+  }
+  set newNote(note: NewNote) {
+    this._newNote.set(note);
+    write(EditorPrefsService.NEW_NOTE_KEY, JSON.stringify(note));
+    write(EditorPrefsService.NEW_NOTE_UNSAVED_KEY, '1');
+    this.newNoteChanged.next();
+  }
+
+  /** Takes over what the account has. This browser's copy is used until then,
+   *  and when the server can't be reached. */
+  load(): void {
+    if (this.isUnsaved) {
+      this.newNoteChanged.next();
+      return;
+    }
+    this.http.get<{ newNote: NewNote | null }>(this.url).subscribe({
+      next: ({ newNote }) => {
+        // Changed while this was on its way.
+        if (this.isUnsaved) return;
+        write(EditorPrefsService.NEW_NOTE_KEY, newNote && JSON.stringify(newNote));
+        this._newNote.set(this.readNewNote());
+      },
+      error: () => {},
+    });
+  }
+
+  private get isUnsaved(): boolean {
+    return read(EditorPrefsService.NEW_NOTE_UNSAVED_KEY) !== null;
+  }
+
+  private readNewNote(): NewNote {
+    const plain = { align: 'left', bold: false, color: null } as const;
+    const note: NewNote = {
+      title: { ...plain, size: 35, align: 'center' },
+      gap: 1,
+      text: { ...plain, size: this.oldNoteFontSize },
+    };
     try {
-      localStorage.setItem(
-        EditorPrefsService.DEFAULT_KEY,
-        String(this._defaultNoteFontSize),
-      );
-    } catch {}
-  }
-
-  private loadDefault(): number {
-    try {
-      const raw = localStorage.getItem(EditorPrefsService.DEFAULT_KEY);
-      const px = raw ? parseInt(raw, 10) : NaN;
-      if (Number.isFinite(px) && px > 0) return px;
-    } catch {}
-    return EditorPrefsService.DEFAULT_FONT_SIZE;
-  }
-
-  /** Last font size (px) applied by the user, anywhere. */
-  get lastFontSize(): number {
-    return this._lastFontSize;
-  }
-
-  set lastFontSize(px: number) {
-    if (!Number.isFinite(px) || px <= 0) return;
-    this._lastFontSize = Math.round(px);
-    try {
-      localStorage.setItem(EditorPrefsService.KEY, String(this._lastFontSize));
-    } catch {}
-  }
-
-  private load(): number {
-    try {
-      const raw = localStorage.getItem(EditorPrefsService.KEY);
-      const px = raw ? parseInt(raw, 10) : NaN;
-      if (Number.isFinite(px) && px > 0) return px;
-    } catch {}
-    return EditorPrefsService.DEFAULT_FONT_SIZE;
+      return { ...note, ...JSON.parse(read(EditorPrefsService.NEW_NOTE_KEY) ?? '{}') };
+    } catch {
+      return note;
+    }
   }
 }
 

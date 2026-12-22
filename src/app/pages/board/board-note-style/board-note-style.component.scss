@@ -1,0 +1,125 @@
+:host {
+  display: block;
+  box-sizing: border-box;
+  padding: 0.6rem 0.75rem 0.75rem;
+  border: 1px solid var(--bp-border);
+  border-radius: 14px;
+  background: var(--bp-surface-ctrl);
+  color: var(--bp-text);
+}
+
+h3 {
+  margin: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.98rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+h3 + p {
+  margin: 0.1rem 0 0.6rem;
+  color: var(--bp-text-muted);
+  font-size: 0.82rem;
+}
+
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  border: 0;
+}
+
+legend,
+label {
+  color: var(--bp-text-muted);
+  font-size: 0.82rem;
+}
+
+legend { padding: 0 0 0.25rem; }
+
+label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+
+input[type='number'],
+button,
+input[type='color'] {
+  box-sizing: border-box;
+  height: 34px;
+  border: 1px solid var(--bp-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--bp-text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+input[type='number'] {
+  width: 62px;
+  text-align: center;
+}
+
+input[type='color'] {
+  width: 34px;
+  padding: 6px;
+  cursor: pointer;
+}
+
+button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+  cursor: pointer;
+
+  &:hover { background: rgba(255, 255, 255, 0.12); }
+  &[aria-pressed='true'] { border-color: var(--bp-flare); background: rgba(255, 255, 255, 0.16); }
+
+  app-svg-icon {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.bold { font-weight: 700; }
+
+.reset {
+  width: auto;
+  padding: 0 10px;
+  font-size: 0.82rem;
+}
+
+.aligns {
+  display: flex;
+
+  button { border-radius: 0; }
+  button + button { margin-left: -1px; }
+  button:first-child { border-radius: 10px 0 0 10px; }
+  button:last-child { border-radius: 0 10px 10px 0; }
+}
+
+:is(input, button):focus-visible {
+  outline: 2px solid var(--bp-flare);
+  outline-offset: 1px;
+}
+
+.preview {
+  overflow: hidden;
+  max-height: 180px;
+  border: 1px solid var(--board-line, var(--bp-border));
+  border-radius: 10px;
+  background: var(--board-paper, var(--bp-surface));
+
+  .content-editor {
+    height: auto;
+    padding: 12px 14px;
+    zoom: 0.6;
+  }
+}

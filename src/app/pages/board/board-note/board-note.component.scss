@@ -343,6 +343,13 @@
   .ProseMirror {
     font-size: var(--note-font-size, 25px);
     line-height: 1.2;
+    text-align: var(--note-text-align, start);
+
+    > p:first-child {
+      font-size: var(--note-title-size, inherit);
+      text-align: var(--note-title-align, inherit);
+      color: var(--note-title-color, inherit);
+    }
 
     // Beats the global grey h1/h3 rule in styles.scss and Material's Roboto.
     h1, h2, h3, h4, h5, h6 {
@@ -364,7 +371,7 @@
 
   :global(.tiptap) {
     outline: none;
-    color: var(--bp-text);
+    color: var(--note-text-color, var(--bp-text));
     line-height: 1.35;
 
     span[style*="font-size"] {
@@ -414,6 +421,7 @@
     border-radius: 12px;
     padding: 12px;
     overflow-x: auto;
+    text-align: left;
     margin: 8px 0;
     // Default tab-size is 8 — far too wide. 4 reads like normal code indent.
     tab-size: 4;

@@ -1,130 +1,20 @@
-<!-- Keys, copies and pastes in here must not reach the board's shortcuts. -->
-<dialog
-  #dialog
-  aria-labelledby="ask-title"
-  (cancel)="$event.preventDefault(); close()"
-  (keydown)="$event.stopPropagation()"
-  (keyup)="$event.stopPropagation()"
-  (copy)="$event.stopPropagation()"
-  (paste)="$event.stopPropagation()"
-  (wheel)="$event.stopPropagation()"
->
-  @if (subject()) {
-    <div class="sheet" tabindex="-1">
-      <header>
-        <h2 id="ask-title">Ask AI</h2>
-        <p>
-          @if (parts().length > 1) {
-            About {{ parts().length }} notes:
-            @for (part of parts(); track part.id; let last = $last) {<span>{{ part.title }}{{ last ? '' : ', ' }}</span>}
-          } @else if (isSelection()) {
-            About the selected text in “{{ title() }}”
-          } @else {
-            About the note “{{ title() }}”
-          }
-        </p>
-        <button type="button" class="close" (click)="close()">Close</button>
-      </header>
+<div class="windows">
+  @for (session of ask.shown(); track session) {
+    <app-ask-window [session]="session" [rightOffset]="rightOffset()"></app-ask-window>
+  }
+</div>
 
-      <div class="scroll">
-        @if (!outcome() && excerpt()) {
-          <pre class="excerpt">{{ excerpt() }}</pre>
-        }
-
-        @if (outcome(); as out) {
-          <div class="outcome" [class.is-old]="waiting()">
-            @if (out.type === 'answer') {
-              <div class="look" [style.zoom]="out.zoom" (click)="$event.preventDefault()">
-                <div class="content-editor content-static"><div class="ProseMirror tiptap" [innerHTML]="out.html"></div></div>
-              </div>
-              <div class="actions">
-                @if (parts().length === 1) {
-                  <button type="button" class="main" (click)="insertBelow(out.doc)">Insert below</button>
-                }
-                <button type="button" (click)="copy(out.doc)">{{ copied() === out.doc ? 'Copied' : 'Copy' }}</button>
-                <button type="button" (click)="close()">Discard</button>
-              </div>
-            } @else {
-              @if (out.message) { <p class="remark">{{ out.message }}</p> }
-              @if (!out.edits.length) {
-                <p class="remark">No changes suggested. Say what you want in other words, or close this.</p>
-              }
-              @if (openEdits().length > 1) {
-                <div class="actions all">
-                  <button type="button" class="main" (click)="replace(openEdits())">Replace in all {{ openEdits().length }} notes</button>
-                </div>
-              }
-              @for (edit of out.edits; track edit.part.id) {
-                <section>
-                  @if (parts().length > 1) {
-                    <h3>{{ edit.part.title }}</h3>
-                  }
-                  @if (edit.state === 'open') {
-                    <div class="compare">
-                      <div>
-                        <h4>Changes</h4>
-                        <div class="diff">
-                          @for (row of edit.rows; track $index) {
-                            <div class="row" [class]="row.kind">
-                              @switch (row.kind) {
-                                @case ('skipped') { <span>{{ row.count }} lines without changes</span> }
-                                @default {
-                                  <i [attr.aria-label]="row.kind === 'same' ? null : row.kind">{{ row.kind === 'removed' ? '−' : row.kind === 'added' ? '+' : '' }}</i>
-                                  <span>@for (piece of row.parts; track $index) {<span [class.changed]="piece.changed">{{ piece.text }}</span>}</span>
-                                }
-                              }
-                            </div>
-                          }
-                        </div>
-                      </div>
-                      <div>
-                        <h4>How it will look</h4>
-                        <div class="look" [style.zoom]="edit.zoom" (click)="$event.preventDefault()">
-                          <div class="content-editor content-static"><div class="ProseMirror tiptap" [innerHTML]="edit.html"></div></div>
-                        </div>
-                      </div>
-                    </div>
-                    @for (notice of edit.notices; track notice) {
-                      <p class="notice">{{ notice }}</p>
-                    }
-                    <div class="actions">
-                      @if (edit.result) {
-                        <button type="button" class="main" (click)="replace([edit])">Replace</button>
-                      }
-                      <button type="button" (click)="copy(edit.doc)">{{ copied() === edit.doc ? 'Copied' : 'Copy only' }}</button>
-                      <button type="button" (click)="discard(edit)">Discard</button>
-                    </div>
-                  } @else {
-                    <p class="remark">{{ edit.state === 'replaced' ? 'Replaced' : 'Discarded' }}</p>
-                  }
-                </section>
-              }
-            }
-          </div>
-        }
-      </div>
-
-      <form (submit)="$event.preventDefault(); send()">
-        @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-        <textarea
-          #input
-          rows="2"
-          maxlength="4000"
-          [value]="instruction()"
-          [placeholder]="outcome() ? 'Ask for something else, or a change to this' : 'What should change, or what do you want to know?'"
-          aria-label="Your question or change"
-          (input)="instruction.set(input.value)"
-          (keydown)="onInputKey($event)"
-        ></textarea>
-        <div class="send">
-          @if (waiting()) {
-            <span role="status">Waiting for the AI, {{ seconds() }} s</span>
-            <button type="button" (click)="cancel()">Cancel</button>
-          } @else {
-            <button type="submit" [class.main]="!outcome()" [disabled]="!instruction().trim()">Ask</button>
-          }
-        </div>
-      </form>
+<div class="hidden-asks" aria-live="polite">
+  @for (asked of ask.hidden(); track asked) {
+    <div class="chip" [class.is-ready]="!asked.waiting()">
+      <button type="button" class="open" (click)="ask.show(asked)">
+        <app-svg-icon icon="ai-sparkle"></app-svg-icon>
+        <span>
+          <b [attr.aria-hidden]="asked.waiting() || null">{{ asked.status() }}</b>
+          <small>{{ asked.parts().length > 1 ? asked.parts().length + ' notes' : asked.title() }}</small>
+        </span>
+      </button>
+      <button type="button" class="drop" title="Close" aria-label="Close this question" (click)="ask.close(asked)">×</button>
     </div>
   }
-</dialog>
+</div>

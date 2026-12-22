@@ -10,6 +10,7 @@ import { itemTitle } from '../board-item/item-title';
 import { BoardMainService } from '../board-main.service';
 import { BoardNote } from '../board-note/board-note.data';
 import { NoteRenderService } from '../board-note/note-render.service';
+import { styleOf, styleVars } from '../board-note/note-style';
 import {
   layoutSection,
   PADDING,
@@ -507,7 +508,8 @@ export class BoardTidyService {
       const box = document.createElement('div');
       const padding = note.options.padding ?? 0;
       box.style.cssText = `display:flex;position:absolute;box-sizing:border-box;border:1px solid;padding:${padding}px`;
-      box.style.setProperty('--note-font-size', `${this.prefs.defaultNoteFontSize}px`);
+      const vars = styleVars(styleOf(note.content), this.prefs.oldNoteFontSize);
+      for (const [name, value] of Object.entries(vars)) box.style.setProperty(name, value);
       const editor = document.createElement('div');
       editor.className = 'content-editor content-static';
       editor.style.cssText = 'height:auto;min-width:0';
