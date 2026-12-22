@@ -265,7 +265,7 @@
 
     <!-- Selection status (quiz / fact-check operate on selected notes) -->
     <div class="ai-tool-status ai-tool-status--bar" *ngIf="aiTab !== 'chat' && !quizActive">
-      <span class="ai-tool-hint" *ngIf="aiLoading">AI thinking…</span>
+      <span class="ai-tool-hint" *ngIf="aiLoading">{{ quizGenerating ? quizStatus : 'AI thinking…' }}</span>
       <span class="ai-tool-hint" *ngIf="!aiLoading && !selectedNotes.length">
         Select notes to use this tool
       </span>
@@ -423,10 +423,10 @@
           <div class="ai-tool-existing-note" *ngIf="existingQuizzesUnscoped">
             Not tied to any note selection. Select notes to scope a quiz.
           </div>
+          <ng-container *ngFor="let qz of existingQuizzes">
           <button
             class="ai-tool-existing-item"
             type="button"
-            *ngFor="let qz of existingQuizzes"
             [disabled]="aiLoading"
             (click)="openExistingQuiz(qz)"
           >
@@ -438,11 +438,28 @@
               <span class="quiz-tag" *ngFor="let t of qz.tags">{{ t }}</span>
             </span>
           </button>
+          <div class="ai-tool-resume" *ngIf="quizResume?.quiz?.id === qz.id">
+            <span>You left this one with {{ quizResume!.answered }} of {{ quizResume!.quiz.questions.length }} answered.</span>
+            <div class="ai-tool-resume-actions">
+              <button class="quiz-btn quiz-btn--primary" type="button" (click)="resumeQuiz(true)">Continue</button>
+              <button class="quiz-btn" type="button" (click)="resumeQuiz(false)">Start new</button>
+            </div>
+          </div>
+          </ng-container>
         </div>
 
         <!-- Quiz options -->
         <div class="ai-tool-options">
-          <div class="ai-tool-field">
+          <label class="ai-tool-toggle">
+            <input type="checkbox" [ngModel]="quizExamStyle" (ngModelChange)="setQuizExamStyle($event)" />
+            <span class="ai-toggle-box" aria-hidden="true"></span>
+            <span class="ai-toggle-text">
+              <span class="ai-toggle-title">Cert exam</span>
+              <span class="ai-toggle-desc">Tricky, gives nothing away. Pick any number of answers; all or nothing.</span>
+            </span>
+          </label>
+
+          <div class="ai-tool-field" *ngIf="!quizExamStyle">
             <span class="ai-tool-field-label">Question types</span>
             <div class="ai-tool-chips">
               <button
@@ -468,12 +485,48 @@
             </div>
           </div>
 
+          <div class="ai-tool-field">
+            <div class="ai-tool-field ai-tool-field--row">
+              <label class="ai-tool-field-label" for="quiz-difficulty">Difficulty</label>
+              <span class="ai-toggle-title">{{ quizDifficultySteps[quizDifficulty].label }}</span>
+            </div>
+            <input
+              id="quiz-difficulty"
+              class="ai-tool-slider"
+              type="range"
+              min="0"
+              step="1"
+              [max]="quizDifficultySteps.length - 1"
+              [(ngModel)]="quizDifficulty"
+              [attr.aria-valuetext]="quizDifficultySteps[quizDifficulty].label"
+            />
+            <span class="ai-toggle-desc">{{ quizDifficultySteps[quizDifficulty].hint }}</span>
+          </div>
+
+          <div class="ai-tool-field">
+            <div class="ai-tool-field ai-tool-field--row">
+              <label class="ai-tool-field-label" for="quiz-generalize">Generalize</label>
+              <span class="ai-toggle-title">{{ quizGeneralizeSteps[quizGeneralize].label }}</span>
+            </div>
+            <input
+              id="quiz-generalize"
+              class="ai-tool-slider"
+              type="range"
+              min="0"
+              step="1"
+              [max]="quizGeneralizeSteps.length - 1"
+              [(ngModel)]="quizGeneralize"
+              [attr.aria-valuetext]="quizGeneralizeSteps[quizGeneralize].label"
+            />
+            <span class="ai-toggle-desc">{{ quizGeneralizeSteps[quizGeneralize].hint }}</span>
+          </div>
+
           <label class="ai-tool-toggle">
-            <input type="checkbox" [(ngModel)]="quizExtractTopics" />
+            <input type="checkbox" [(ngModel)]="quizThinking" />
             <span class="ai-toggle-box" aria-hidden="true"></span>
             <span class="ai-toggle-text">
-              <span class="ai-toggle-title">Extract topics</span>
-              <span class="ai-toggle-desc">Build from the notes’ general topics, not their literal text — broader questions that don’t just quote your notes.</span>
+              <span class="ai-toggle-title">Thinking</span>
+              <span class="ai-toggle-desc">Better questions, can take a few minutes. Off is much faster.</span>
             </span>
           </label>
 
@@ -607,6 +660,12 @@
 
       <div class="quiz-question" *ngIf="quizCurrentQuestion as q">
         <div class="quiz-q-text" [innerHTML]="aiHtml(q.question)"></div>
+        <div class="quiz-code-note" *ngIf="q.codeCheck?.voided">
+          Running the code showed a problem with this question. It won’t count.
+        </div>
+        <div class="quiz-code-note" *ngIf="q.codeCheck?.keyChanged">
+          Running the code corrected the answer to this question.
+        </div>
         <div class="quiz-tags" *ngIf="q.tags?.length">
           <span class="quiz-tag" *ngFor="let t of q.tags">{{ t }}</span>
         </div>
@@ -701,23 +760,27 @@
           class="quiz-result"
           *ngFor="let q of quiz!.questions; let i = index"
           [class.correct]="quizResultFor(q)?.correct"
-          [class.wrong]="quizResultFor(q) && !quizResultFor(q)!.correct"
+          [class.wrong]="quizResultFor(q) && !quizResultFor(q)!.correct && !quizResultFor(q)!.codeCheck?.voided"
         >
           <div
             class="quiz-result-head"
             [class.expanded]="quizResultExpanded.has(q.id)"
             (click)="toggleQuizResult(q)"
           >
-            <span class="quiz-result-icon">{{ quizResultFor(q)?.correct ? '✓' : '✗' }}</span>
+            <span class="quiz-result-icon">{{ quizResultFor(q)?.codeCheck?.voided ? '–' : quizResultFor(q)?.correct ? '✓' : '✗' }}</span>
             <span class="quiz-result-q"><span class="quiz-result-num">{{ i + 1 }}.</span><span [innerHTML]="aiHtml(q.question)"></span></span>
-            <span class="quiz-result-score" *ngIf="quizResultFor(q) as r">{{ (r.score * 100) | number:'1.0-0' }}%</span>
+            <span class="quiz-result-score" *ngIf="quizResultFor(q) as r">{{ r.codeCheck?.voided ? 'not counted' : ((r.score * 100) | number:'1.0-0') + '%' }}</span>
             <span class="quiz-result-caret" aria-hidden="true">⌄</span>
           </div>
           <div class="quiz-result-body" *ngIf="quizResultExpanded.has(q.id) && quizResultFor(q) as r">
             <div class="quiz-result-line"><strong>Your answer:</strong> <span [innerHTML]="quizAnswerHtml(q)"></span></div>
-            <div class="quiz-result-line" *ngIf="!r.correct"><strong>Correct:</strong> <span [innerHTML]="aiHtml(quizFormatAnswer(r.correctAnswer))"></span></div>
+            <div class="quiz-result-line" *ngIf="!r.correct && !r.codeCheck?.voided"><strong>Correct:</strong> <span [innerHTML]="aiHtml(quizFormatAnswer(r.correctAnswer))"></span></div>
             <div class="quiz-result-line quiz-result-feedback" *ngIf="r.feedback" [innerHTML]="aiHtml(r.feedback)"></div>
-            <div class="quiz-result-line quiz-result-expl" *ngIf="r.explanation" [innerHTML]="aiHtml(r.explanation)"></div>
+            <div class="quiz-result-line quiz-result-expl" *ngIf="r.explanation && !r.codeCheck?.voided" [innerHTML]="aiHtml(r.explanation)"></div>
+            <div class="quiz-code-note" *ngIf="r.codeCheck as check">
+              {{ check.voided ? 'The question did not hold up against its code.' : check.keyChanged ? 'Answer corrected after running the code.' : 'Checked by running the code.' }}
+              <pre *ngIf="check.output">{{ check.output }}</pre>
+            </div>
             <div class="quiz-result-sources" *ngIf="!quizIsTopicQuiz && quizSourceNotes(q).length">
               <span class="quiz-result-sources-label">From</span>
               <button
@@ -1534,4 +1597,9 @@
     (closed)="closeContextMenu()"
     (itemSelected)="onContextMenuItem($event)"
   ></app-context-menu>
+
+  <div class="quiz-notice" *ngIf="quizNotice" role="status">
+    <span>{{ quizNotice }}</span>
+    <button type="button" aria-label="Dismiss" (click)="dismissQuizNotice()">✕</button>
+  </div>
 </div>

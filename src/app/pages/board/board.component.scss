@@ -2855,6 +2855,19 @@ label.options-item--field {
   }
 }
 
+.ai-tool-resume {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  font-size: 0.8rem;
+}
+
+.ai-tool-resume-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .ai-tool-existing-row {
   display: flex;
   align-items: baseline;
@@ -3007,6 +3020,13 @@ input:focus-visible + .ai-toggle-box {
   text-transform: uppercase;
   letter-spacing: 0.4px;
   color: var(--bp-text-muted);
+}
+
+.ai-tool-slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--bp-amber, #f0a36b);
+  cursor: pointer;
 }
 
 .ai-tool-chips {
@@ -3605,5 +3625,51 @@ input:focus-visible + .ai-toggle-box {
 @media (prefers-reduced-motion: reduce) {
   .board-viewport.gliding ::ng-deep * {
     transition: none !important;
+  }
+}
+
+.quiz-code-note {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--bp-amber);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--bp-amber);
+  font-size: 0.8rem;
+  line-height: 1.4;
+
+  pre {
+    margin: 6px 0 0;
+    max-height: 160px;
+    overflow: auto;
+    white-space: pre-wrap;
+    color: rgba(255, 255, 255, 0.85);
+  }
+}
+
+.quiz-notice {
+  position: fixed;
+  left: 16px;
+  bottom: 72px;
+  z-index: 10000;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--bp-amber);
+  border-radius: 12px;
+  background: #1d1a19;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  white-space: pre-line;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  button {
+    border: 0;
+    background: none;
+    color: var(--bp-text-muted);
+    cursor: pointer;
   }
 }

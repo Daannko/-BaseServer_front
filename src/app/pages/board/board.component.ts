@@ -68,6 +68,10 @@ import type {
   FactCheckResult,
   QuizQuestion,
   QuizQuestionType,
+  QuizProgress,
+  QuizCodeIssue,
+  QuizDifficulty,
+  QuizSavedProgress,
   QuizGenerateRequest,
   QuizGenerateResponse,
   QuizSummary,
@@ -1315,6 +1319,8 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.tidy.cancel();
+    clearInterval(this.quizClock);
+    clearTimeout(this.quizNoticeTimer);
     this.warmRenderToken++; // cancel any in-flight cache warm-up
     this.boardResizeObserver?.disconnect();
     this.stopSaveDots();
@@ -2675,6 +2681,26 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** True while an AI request is in flight. */
   aiLoading = false;
+  /** A quiz is being written, which takes much longer than other AI actions. */
+  quizGenerating = false;
+  private quizStage: QuizProgress | null = null;
+  private quizStartedAt = 0;
+  /** Redraws the elapsed time while a quiz is being written. */
+  private quizClock?: ReturnType<typeof setInterval>;
+
+  /** What the server is doing now and for how long, so a long wait doesn't look stuck. */
+  get quizStatus(): string {
+    const seconds = Math.floor((Date.now() - this.quizStartedAt) / 1000);
+    const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    const progress = this.quizStage;
+    if (!progress) return `Reading your notes… ${time}`;
+    if (progress.stage === 'THINKING') {
+      return `Thinking… ${progress.thinkingWords} words so far · ${time}`;
+    }
+    if (!progress.question) return `Writing the quiz… ${time}`;
+    const of = progress.total ? ` of ${progress.total}` : '';
+    return `Writing question ${progress.question}${of}… ${time}`;
+  }
   /** Fact-check results keyed by noteId. */
   factCheckResults = new Map<string, FactCheckResult>();
   /** Show fact-check details for this noteId. */
@@ -2684,8 +2710,6 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   quiz: QuizGenerateResponse | null = null;
   /** Current question index. */
   quizIndex = 0;
-  /** Coverage value (0–1). Sent to backend; no longer surfaced as a slider. */
-  quizCoverage = 0.75;
   /** User's answers keyed by question id. Value shape depends on question type.
    *  For OPEN questions this holds the plain-text mirror used for grading; the
    *  rich source doc lives in `quizOpenDocs`. */
@@ -2733,9 +2757,42 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   quizExplainOptions = false;
   /** Ask backend to avoid repeating questions from the existing quizzes. */
   quizAvoidExisting = false;
-  /** Build the quiz from the notes' general topics/tags rather than their literal
-   *  content. Backend does the extraction + caching + generation. */
-  quizExtractTopics = false;
+  /** Write the quiz like a certification exam. */
+  quizExamStyle = false;
+
+  /** Turning the exam preset on moves the other options to what suits it; each
+   *  can still be changed afterwards. */
+  setQuizExamStyle(on: boolean): void {
+    this.quizExamStyle = on;
+    if (!on) return;
+    this.quizDifficulty = 2;
+    this.quizGeneralize = 2;
+    this.quizThinking = true;
+    this.quizExplainOptions = true;
+  }
+
+  /** "Difficulty" slider positions. */
+  readonly quizDifficultySteps: ReadonlyArray<{ value: QuizDifficulty; label: string; hint: string }> = [
+    { value: 'EASY', label: 'Easy', hint: 'Core ideas, obvious wrong answers.' },
+    { value: 'MEDIUM', label: 'Medium', hint: 'Needs understanding, plausible wrong answers.' },
+    { value: 'HARD', label: 'Hard', hint: 'Edge cases, common misconceptions, more answers to pick from.' },
+    { value: 'EXPERT', label: 'Expert', hint: 'Subtle traps and several reasoning steps.' },
+  ];
+  /** Chosen position on that slider. */
+  quizDifficulty = 1;
+  /** Let the model reason before writing the quiz. */
+  quizThinking = true;
+  /** "Generalize" slider positions, from sticking to the notes to topics only.
+   *  Sent as `coverage` = 1 - position / 4. */
+  readonly quizGeneralizeSteps = [
+    { label: 'Exact', hint: 'Only what your notes say, close to their wording.' },
+    { label: 'Understand', hint: 'Same facts, reworded, asking why and when.' },
+    { label: 'Apply', hint: 'Same concepts in new examples and situations.' },
+    { label: 'Broaden', hint: 'Notes pick the topics, questions can go beyond them.' },
+    { label: 'Topics only', hint: 'Built from topic names; the question writer never sees your text.' },
+  ];
+  /** Chosen position on that slider. */
+  quizGeneralize = 2;
   /** Quizzes already linked to the current note selection (reverse lookup). */
   existingQuizzes: QuizSummary[] = [];
   private existingQuizzesKey = '';
@@ -2800,6 +2857,14 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     return qz.title?.trim() || `Quiz #${qz.id.slice(0, 8)}`;
   }
 
+  /** A quiz the user picked that they had left half-answered, waiting for
+   *  them to say whether to continue or start over. */
+  quizResume: {
+    quiz: Quiz;
+    saved: QuizSavedProgress;
+    answered: number;
+  } | null = null;
+
   /** Open a previously-generated quiz (taking mode). */
   async openExistingQuiz(summary: QuizSummary): Promise<void> {
     this.aiLoading = true;
@@ -2807,20 +2872,75 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     const full = await this.aiService.getQuiz(summary.id);
     this.aiLoading = false;
     if (full?.questions?.length) {
-      this.quiz = full;
-      this.quizIndex = 0;
-      this.quizAnswers.clear();
-      this.quizOpenDocs.clear();
-      this.quizResults.clear();
-      this.quizResultExpanded.clear();
-      this.quizSubmitted = false;
-      this.quizScore = null;
-      this.quizPos = null;
-      this.persistQuizState();
-      this.openChat();
-      this.aiTab = 'quiz';
+      const saved = await this.secureStorage.getJson<QuizSavedProgress>(
+        this.quizProgressKey(full.id),
+      );
+      // The quiz may have been edited since: keep only answers that still fit.
+      const ids = new Set(full.questions.map((q) => q.id));
+      const answers = (saved?.answers ?? []).filter(([id]) => ids.has(id));
+      if (saved && answers.length) {
+        this.quizResume = {
+          quiz: full,
+          saved: { ...saved, answers },
+          answered: answers.length,
+        };
+      } else {
+        this.startTaking(full);
+      }
     }
     this.cdr.detectChanges();
+  }
+
+  /** Answer to the "continue or start new" question. */
+  resumeQuiz(keepProgress: boolean): void {
+    const resume = this.quizResume;
+    if (!resume) return;
+    if (!keepProgress) {
+      this.secureStorage.remove(this.quizProgressKey(resume.quiz.id));
+    }
+    this.startTaking(resume.quiz, keepProgress ? resume.saved : null);
+    this.cdr.detectChanges();
+  }
+
+  private startTaking(quiz: Quiz, saved: QuizSavedProgress | null = null): void {
+    this.quizResume = null;
+    this.dismissQuizNotice();
+    this.quiz = quiz;
+    this.quizAnswers = new Map(saved?.answers ?? []);
+    this.quizOpenDocs = new Map(saved?.openDocs ?? []);
+    this.quizIndex = Math.min(saved?.index ?? 0, quiz.questions.length - 1);
+    this.quizResults.clear();
+    this.quizOptionsShown.clear();
+    this.quizResultExpanded.clear();
+    this.quizSubmitted = false;
+    this.quizScore = null;
+    this.quizPos = null;
+    this.persistQuizState();
+    this.openChat();
+    this.aiTab = 'quiz';
+  }
+
+  private quizProgressKey(quizId: string): string {
+    return `quiz-progress:${quizId}`;
+  }
+
+  /** Kept per quiz, apart from the open one, so closing it loses nothing.
+   *  Dropped once the quiz is submitted. */
+  private persistQuizProgress(): void {
+    if (!this.quiz?.id) return;
+    const key = this.quizProgressKey(this.quiz.id);
+    if (this.quizSubmitted || !this.quizAnsweredCount) {
+      this.secureStorage.remove(key);
+      return;
+    }
+    const saved: QuizSavedProgress = {
+      answers: Array.from(this.quizAnswers.entries()).filter(([id]) =>
+        this.quiz!.questions.some((q) => q.id === id && this.isAnswered(q)),
+      ),
+      openDocs: Array.from(this.quizOpenDocs.entries()),
+      index: this.quizIndex,
+    };
+    void this.secureStorage.setJson(key, saved);
   }
 
   get quizCurrentQuestion(): QuizQuestion | null {
@@ -3072,6 +3192,10 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   async startQuiz(): Promise<void> {
     if (!this.canGenerateQuiz) return;
     this.aiLoading = true;
+    this.quizGenerating = true;
+    this.quizStage = null;
+    this.quizStartedAt = Date.now();
+    this.quizClock = setInterval(() => this.cdr.detectChanges(), 1000);
     this.quiz = null;
     this.quizIndex = 0;
     this.quizAnswers.clear();
@@ -3085,9 +3209,14 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
 
     const types = Array.from(this.quizTypeSelection);
+    const last = this.quizGeneralizeSteps.length - 1;
+    const topicsOnly = this.quizGeneralize === last;
     const req: QuizGenerateRequest = {
       notes: this.selectedNoteInputs(),
-      coverage: this.quizCoverage,
+      coverage: 1 - this.quizGeneralize / last,
+      difficulty: this.quizDifficultySteps[this.quizDifficulty].value,
+      thinking: this.quizThinking,
+      examStyle: this.quizExamStyle,
       boardId: this.selectedBoard?.id ?? null,
       questionTypes: types.length
         ? types
@@ -3096,17 +3225,30 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       prompt: this.quizPrompt.trim() || undefined,
       explainOptions: this.quizExplainOptions,
       avoidExisting: this.quizAvoidExisting && this.existingQuizzes.length > 0,
-      extractTopics: this.quizExtractTopics,
+      extractTopics: topicsOnly,
     };
-    const res = await this.aiService.generateQuiz(req);
+    const generated = await this.aiService.generateQuiz(req, (progress) => {
+      this.quizStage = progress;
+      this.cdr.detectChanges();
+    });
+    const res = generated?.quiz;
+    clearInterval(this.quizClock);
     this.aiLoading = false;
+    this.quizGenerating = false;
 
     if (res?.questions?.length) {
       this.quiz = res;
       // Remember topics-mode locally so results hide per-note source links, even
       // if the backend doesn't echo the flag on the response.
-      if (this.quizExtractTopics) this.quiz.extractTopics = true;
+      if (topicsOnly) this.quiz.extractTopics = true;
+      this.quizCodeIssues = null;
+      this.dismissQuizNotice();
       this.persistQuizState();
+      // The code is still being run; anything it turns up arrives later.
+      const quizId = res.id;
+      if (quizId) {
+        void generated!.codeIssues.then((issues) => this.applyCodeIssues(quizId, issues));
+      }
       this.aiTab = 'quiz';
       // A new quiz was persisted for this selection — refresh the linked list.
       if (res.id) {
@@ -3212,8 +3354,98 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       }
       this.quizSubmitted = true;
       this.persistQuizState();
+      // The code check may have finished while these answers were being graded.
+      const found = this.quizCodeIssues;
+      if (found && found.quizId === this.quiz.id) {
+        const stale = found.issues.filter((i) => !this.quizResults.get(i.questionId)?.codeCheck);
+        if (stale.length) await this.applyCodeIssues(found.quizId, stale);
+      }
     }
     this.cdr.detectChanges();
+  }
+
+  /** A small message about a question the code check changed. */
+  quizNotice: string | null = null;
+  private quizNoticeTimer?: ReturnType<typeof setTimeout>;
+  /** Kept for a submit that crosses the code check. */
+  private quizCodeIssues: { quizId: string; issues: QuizCodeIssue[] } | null = null;
+
+  dismissQuizNotice(): void {
+    clearTimeout(this.quizNoticeTimer);
+    this.quizNotice = null;
+  }
+
+  /** Marks the questions the code check flagged. Only speaks up about ones
+   *  already answered; the rest just carry the note when reached. */
+  private async applyCodeIssues(quizId: string, issues: QuizCodeIssue[]): Promise<void> {
+    // Closed meanwhile: the server has it, and it shows when opened again.
+    if (!issues.length || this.quiz?.id !== quizId) return;
+    this.quizCodeIssues = { quizId, issues };
+    for (const issue of issues) {
+      const q = this.quiz.questions.find((x) => x.id === issue.questionId);
+      if (q) q.codeCheck = issue.codeCheck;
+    }
+    this.persistQuizState();
+
+    const submitted = this.quizSubmitted;
+    if (submitted) await this.regradeQuiz(issues.map((i) => i.questionId));
+    if (this.quiz?.id !== quizId) return;
+
+    const lines: string[] = [];
+    this.quiz.questions.forEach((q, index) => {
+      const check = issues.find((i) => i.questionId === q.id)?.codeCheck;
+      if (!check || !(check.voided || check.keyChanged)) return;
+      if (!submitted && !this.isAnswered(q)) return;
+      lines.push(
+        check.voided
+          ? `Question ${index + 1} failed the code check and won't count.`
+          : `Question ${index + 1}: running the code changed its correct answer.`,
+      );
+    });
+    if (lines.length) {
+      if (submitted) lines.push('Your score was updated.');
+      this.dismissQuizNotice();
+      this.quizNotice = lines.join('\n');
+      this.quizNoticeTimer = setTimeout(() => {
+        this.quizNotice = null;
+        this.cdr.detectChanges();
+      }, 12000);
+    }
+    this.cdr.detectChanges();
+  }
+
+  /** Grades the given questions again, after their keys changed under a
+   *  submitted quiz, and works the score out from all the results. */
+  private async regradeQuiz(questionIds: string[]): Promise<void> {
+    const quizId = this.quiz?.id;
+    if (!quizId) return;
+    const answers = Array.from(this.quizAnswers.entries())
+      .filter(([id]) => questionIds.includes(id))
+      .map(([questionId, answer]) => ({ questionId, answer }));
+    const res = await this.aiService.evaluateQuiz(quizId, { answers, questionIds });
+    if (!res || this.quiz?.id !== quizId) return;
+
+    for (const r of res.results) {
+      this.quizResults.set(r.questionId, r);
+      const q = this.quiz.questions.find((x) => x.id === r.questionId);
+      // Replaced outright: explanations of the old key must not linger.
+      if (q && r.options?.length) q.options = r.options;
+    }
+
+    let sum = 0;
+    let total = 0;
+    for (const q of this.quiz.questions) {
+      const r = this.quizResults.get(q.id);
+      if (!r || r.codeCheck?.voided) continue;
+      sum += r.score * (q.points ?? 1);
+      total += q.points ?? 1;
+    }
+    const weighted = Math.round(sum * 100) / 100;
+    this.quizScore = {
+      score: `${weighted}/${total}`,
+      percentage: total ? Math.round((100 * weighted) / total) : 0,
+    };
+    this.persistQuizState();
   }
 
   /** Question ids with an in-flight explain-options request. */
@@ -3284,6 +3516,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   closeQuiz(): void {
+    this.dismissQuizNotice();
     const wasPopout = this.quizPopout;
     this.quiz = null;
     this.quizIndex = 0;
@@ -3381,6 +3614,7 @@ export class BoardComponent implements OnInit, AfterViewInit, OnDestroy {
       // Pop-out window geometry is intentionally NOT persisted — short-lived,
       // per-quiz only.
     };
+    this.persistQuizProgress();
     // Fire-and-forget: encryption is async, failure is non-fatal (storage
     // full / crypto unavailable) and must never block quiz interaction.
     void this.secureStorage.setJson(key, state);

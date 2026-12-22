@@ -9,6 +9,9 @@ import type {
   FactCheckResponse,
   QuizGenerateRequest,
   QuizGenerateResponse,
+  QuizJobResponse,
+  QuizProgress,
+  QuizCodeIssue,
   QuizEvaluateRequest,
   QuizEvaluateOneOffRequest,
   QuizEvaluateResponse,
@@ -23,6 +26,11 @@ import type {
   ChatSessionListResponse,
   ChatActionStatus,
 } from './models/ai.model';
+
+const QUIZ_POLL_MS = 2000;
+const QUIZ_POLL_RETRIES = 5;
+const QUIZ_WAIT_LIMIT_MS = 15 * 60 * 1000;
+const QUIZ_CHECK_POLL_MS = 3000;
 
 @Injectable({ providedIn: 'root' })
 export class BoardAiService {
@@ -50,18 +58,73 @@ export class BoardAiService {
 
   async generateQuiz(
     req: QuizGenerateRequest,
-  ): Promise<QuizGenerateResponse | null> {
+    onProgress: (progress: QuizProgress) => void,
+  ): Promise<{ quiz: QuizGenerateResponse; codeIssues: Promise<QuizCodeIssue[]> } | null> {
     try {
-      return await firstValueFrom(
-        this.http.post<QuizGenerateResponse>(
-          `${this.apiUrl}/ai/quiz/generate`,
-          req,
-        ),
+      const job = await firstValueFrom(
+        this.http.post<QuizJobResponse>(`${this.apiUrl}/ai/quiz/generate`, req),
       );
+      const done = await this.waitForQuiz(job, onProgress);
+      return done.quiz ? { quiz: done.quiz, codeIssues: this.waitForCodeCheck(done) } : null;
     } catch (e: unknown) {
       this.handleError('quiz generation', e);
       return null;
     }
+  }
+
+  /** The model can take minutes, so ask the server until the job is finished.
+   *  A few failed polls in a row are tolerated: the job keeps running anyway. */
+  private async waitForQuiz(
+    job: QuizJobResponse,
+    onProgress: (progress: QuizProgress) => void,
+  ): Promise<QuizJobResponse> {
+    const deadline = Date.now() + QUIZ_WAIT_LIMIT_MS;
+    let failures = 0;
+    while (job.status === 'RUNNING') {
+      if (Date.now() > deadline) {
+        throw new Error('Quiz is taking too long, look for it in the quiz list later');
+      }
+      await new Promise((resolve) => setTimeout(resolve, QUIZ_POLL_MS));
+      try {
+        job = await firstValueFrom(
+          this.http.get<QuizJobResponse>(
+            `${this.apiUrl}/ai/quiz/generate/${job.jobId}`,
+          ),
+        );
+        failures = 0;
+        if (job.progress) onProgress(job.progress);
+      } catch (e: unknown) {
+        // 404: the server restarted and forgot the job, waiting longer won't help.
+        const gone = e instanceof HttpErrorResponse && e.status === 404;
+        if (gone || ++failures >= QUIZ_POLL_RETRIES) {
+          throw new Error('Lost track of the quiz, look for it in the quiz list');
+        }
+      }
+    }
+    if (job.status === 'FAILED') {
+      throw new Error(job.message ?? 'Quiz generation failed');
+    }
+    return job;
+  }
+
+  /** The quiz is in the user's hands while its code runs, so this stays silent
+   *  when it fails: the server still marks the stored quiz. */
+  private async waitForCodeCheck(job: QuizJobResponse): Promise<QuizCodeIssue[]> {
+    const deadline = Date.now() + QUIZ_WAIT_LIMIT_MS;
+    let failures = 0;
+    while (job.codeCheck && !job.codeCheck.done && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, QUIZ_CHECK_POLL_MS));
+      try {
+        job = await firstValueFrom(
+          this.http.get<QuizJobResponse>(`${this.apiUrl}/ai/quiz/generate/${job.jobId}`),
+        );
+        failures = 0;
+      } catch (e: unknown) {
+        const gone = e instanceof HttpErrorResponse && e.status === 404;
+        if (gone || ++failures >= QUIZ_POLL_RETRIES) return [];
+      }
+    }
+    return job.codeCheck?.issues ?? [];
   }
 
   /** Evaluate a stored quiz (server holds the questions + answer keys). */

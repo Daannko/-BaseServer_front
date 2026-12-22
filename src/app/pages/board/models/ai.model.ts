@@ -102,11 +102,21 @@ export interface QuizQuestion {
   sourceNoteIds?: string[];
   /** @deprecated single-note attribution; prefer `sourceNoteIds`. */
   sourceNoteId?: string | null;
+  codeCheck?: QuizCodeCheck;
 }
+
+export type QuizDifficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'EXPERT';
 
 export interface QuizGenerateRequest {
   notes: FactCheckNoteInput[];
   coverage: number; // 0.0 – 1.0
+  /** How hard the questions should be; the backend assumes MEDIUM. */
+  difficulty?: QuizDifficulty;
+  /** Let the model reason before writing: better but much slower. Default true. */
+  thinking?: boolean;
+  /** Certification exam style: only select-any-that-apply questions, nothing
+   *  given away, all-or-nothing grading. Overrides `questionTypes`. */
+  examStyle?: boolean;
   boardId?: string | null;
   questionTypes?: QuizQuestionType[];
   count?: number;
@@ -125,6 +135,46 @@ export interface QuizGenerateRequest {
    *  All caching + invalidation is server-side; the client just sets this flag. */
   extractTopics?: boolean;
   persist?: boolean; // default true server-side
+}
+
+/** How far a running generation is: the model thinks first, then writes. */
+export interface QuizProgress {
+  stage: 'THINKING' | 'WRITING';
+  /** Rough amount of thinking so far. */
+  thinkingWords: number;
+  /** Question being written, 0 before the first one. */
+  question: number;
+  /** Requested number of questions. */
+  total: number | null;
+}
+
+/** Quiz generation runs on the server; this is what polling it returns. */
+export interface QuizJobResponse {
+  jobId: string;
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  /** Set once `status` is DONE. */
+  quiz: QuizGenerateResponse | null;
+  /** Set once `status` is FAILED. */
+  message: string | null;
+  /** Set while RUNNING, once the model has started answering. */
+  progress: QuizProgress | null;
+  /** Set on a DONE job whose code is still being run, or has been. */
+  codeCheck: { done: boolean; issues: QuizCodeIssue[] } | null;
+}
+
+/** A question whose Java program did not do what its author expected. */
+export interface QuizCodeCheck {
+  /** What really happens. Only sent once answered, as it gives the answer away. */
+  output?: string;
+  /** The correct options were redone from the real result. */
+  keyChanged: boolean;
+  /** Could not be repaired: does not count towards the score. */
+  voided: boolean;
+}
+
+export interface QuizCodeIssue {
+  questionId: string;
+  codeCheck: QuizCodeCheck;
 }
 
 /** Taking-mode quiz returned by generate. `id` is null when `persist: false`. */
@@ -173,6 +223,14 @@ export interface QuizSummary {
   updatedAt: string;
 }
 
+/** An unfinished quiz attempt, kept in the browser. */
+export interface QuizSavedProgress {
+  answers: [string, QuizAnswerValue][];
+  /** Rich source of open answers, keyed by question id. */
+  openDocs: [string, any][];
+  index: number;
+}
+
 export interface QuizListResponse {
   quizzes: QuizSummary[];
   total: number;
@@ -210,6 +268,8 @@ export interface QuizAnswerSubmission {
 /** POST /ai/quiz/{id}/evaluate */
 export interface QuizEvaluateRequest {
   answers: QuizAnswerSubmission[];
+  /** Grade only these questions; all when omitted. */
+  questionIds?: string[];
 }
 
 /** POST /ai/quiz/evaluate — one-off, persist:false quizzes. */
@@ -228,6 +288,7 @@ export interface QuizEvaluateResult {
   /** Closed questions only — every option with a per-option explanation
    *  (why right/wrong). Present when the quiz has `explainOptions`. */
   options?: QuizOption[];
+  codeCheck?: QuizCodeCheck;
 }
 
 export interface QuizEvaluateResponse {
