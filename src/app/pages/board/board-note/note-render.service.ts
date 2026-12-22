@@ -57,7 +57,7 @@ export class NoteRenderService {
   // Schema + serializer are built ONCE. generateHTML() would rebuild the whole
   // schema from the extension list on every call — a measurable cost paid per
   // note as it scrolls into view.
-  private readonly schema: Schema = getSchema(this.extensions as any);
+  readonly schema: Schema = getSchema(this.extensions as any);
   private readonly serializer = DOMSerializer.fromSchema(this.schema);
 
   // Rendered-HTML cache keyed by the content document's object identity. Lives

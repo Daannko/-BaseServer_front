@@ -23,6 +23,7 @@ import { NavbarService } from '../../helpers/navbar/navbar.service';
 import { BoardMainService } from './board-main.service';
 import { BoardTidyService } from './board-tidy/board-tidy.service';
 import { BoardTidyComponent } from './board-tidy/board-tidy.component';
+import { BoardAskComponent } from './board-ask/board-ask.component';
 import { BoardOutlineComponent } from './board-outline/board-outline.component';
 import { BoardToolsComponent } from './board-tools/board-tools.component';
 import { BoardApiService } from './board-api.service';
@@ -122,6 +123,7 @@ interface ChatThreadEntry {
     BoardDebugOverlayComponent,
     QuizAnswerEditorComponent,
     BoardTidyComponent,
+    BoardAskComponent,
     BoardOutlineComponent,
     BoardToolsComponent,
   ],

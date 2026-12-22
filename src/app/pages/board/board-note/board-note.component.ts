@@ -38,6 +38,10 @@ import { EditorPrefsService } from '../board-editor-prefs.service';
 import { BoardDebugService } from '../board-debug.service';
 import { extractPlainText, toggleDetailsAt } from '../../../helpers/rich-text.util';
 import { NoteRenderService } from './note-render.service';
+import { readingOrder } from '../board-clipboard';
+import { BoardAskService } from '../board-ask/board-ask.service';
+import { pastePlainText } from '../board-item/plain-paste';
+import { SnackBarService } from '../../../service/snackbar.service';
 import { FAR_ZOOM, itemTitle } from '../board-item/item-title';
 import type { SafeHtml } from '@angular/platform-browser';
 
@@ -289,6 +293,8 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     private noteRender: NoteRenderService,
     private editorPrefs: EditorPrefsService,
     private reveal: BoardRevealService,
+    private ask: BoardAskService,
+    private snackBar: SnackBarService,
     private cdr: ChangeDetectorRef,
   ) {
     // OnPush escape hatch: peer-driven changes (another element's drag moving
@@ -451,26 +457,82 @@ export class BoardNoteComponent implements OnDestroy, AfterViewInit {
     }
   }
 
-  /** Right click on show/hide text or a table: their menu. A table's is for the
-   *  clicked cell or, when that is one of the selected cells, for all of them.
-   *  Elsewhere the event goes on to the board. */
-  onBodyContextMenu(e: MouseEvent): void {
-    if (this.main.drawMode || this.reveal.picking) return;
+  /** Right click on the note. Show/hide text and tables add their own items; a
+   *  table's are for the clicked cell or, when that is one of the selected
+   *  cells, for all of them. With Shift, text being edited gets the browser's
+   *  menu, which has the spelling suggestions. */
+  onContextMenu(e: MouseEvent): void {
+    if (this.main.drawMode || this.main.locked || this.reveal.picking) return;
+    e.stopPropagation();
+    if (e.shiftKey && this.isEditing) return;
+    e.preventDefault();
     const key = revealKeyAt(e);
     const inTable = !!(e.target as HTMLElement).closest('table');
-    if (key === null && !inTable) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const items = key === null ? [] : this.revealMenu(key);
+    // Before the table menu moves the caret.
+    const items = [this.askItem(), this.pastePlainItem(e)];
+    if (key !== null) {
+      const [first, ...rest] = this.revealMenu(key);
+      items.push({ ...first, separator: true }, ...rest);
+    }
     if (inTable) {
       this.enterEditMode(e);
       const editor = this.tiptap.contentEditor;
       if (editor && selectCellAt(editor.view, e)) {
         const [first, ...rest] = tableMenu(editor);
-        items.push({ ...first, separator: items.length > 0 }, ...rest);
+        items.push({ ...first, separator: true }, ...rest);
       }
     }
-    if (items.length) this.main.openMenu(e, items);
+    this.main.openMenu(e, items);
+  }
+
+  /** Ask AI about the selected text, else about all selected notes when this is
+   *  one of them, else about this note. */
+  private askItem(): ContextMenuItem {
+    const selection = this.tiptap.contentEditor?.state.selection;
+    const text = selection && !selection.empty
+      ? this.contentEditor.state.doc.textBetween(selection.from, selection.to, ' ').trim()
+      : '';
+    const notes = this.isSelected
+      ? this.selection.items.filter((i): i is BoardNote => i instanceof BoardNote)
+      : [];
+    let label = 'Ask AI about this note';
+    if (text) label = 'Ask AI about the selected text';
+    else if (notes.length > 1) label = `Ask AI about ${notes.length} notes`;
+    const range = text ? selection!.toJSON() : null;
+    return {
+      label,
+      icon: 'ai-sparkle',
+      action: () => {
+        // Saves what was typed; the dialog works on the note's content.
+        this.exitEditMode();
+        // Same selection again: puts the board's toolbar in place of the note's.
+        this.selection.set(this.selection.items);
+        this.ask.open(text || notes.length < 2 ? [this.tile as BoardNote] : readingOrder(notes), range);
+      },
+    };
+  }
+
+  private pastePlainItem(e: MouseEvent): ContextMenuItem {
+    return {
+      label: 'Paste as normal text',
+      icon: 'editor-paste-text',
+      shortcut: 'Ctrl+Shift+V',
+      action: async () => {
+        this.enterEditMode(e);
+        let text: string;
+        try {
+          text = await navigator.clipboard.readText();
+        } catch {
+          // Not allowed, or a plain http address, where pages can't read it.
+          this.snackBar.info('The browser does not let the menu paste here. Press Ctrl+Shift+V instead.');
+          return;
+        }
+        const view = this.tiptap.contentEditor?.view;
+        if (!view) return;
+        if (!pastePlainText(view, text)) this.snackBar.info('There is no text to paste');
+        view.focus();
+      },
+    };
   }
 
   private revealMenu(key: string): ContextMenuItem[] {

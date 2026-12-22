@@ -44,6 +44,7 @@ import type { BoardItem } from './board-item.data';
 import { BoardLink, EmptyLineFontSize, NoteToggle, TabIndent } from './tiptap.extension';
 import { BoardReveal } from './reveal-mark';
 import { Autocorrect } from './autocorrect';
+import { PlainPaste } from './plain-paste';
 import { BoardLinkService } from '../board-link.service';
 import { EditorPrefsService } from '../board-editor-prefs.service';
 import {
@@ -349,6 +350,7 @@ export class TiptapService {
         TabIndent,
         EmptyLineFontSize,
         PersistentSelection,
+        PlainPaste,
         Autocorrect.configure({ enabled: () => this.prefs.autocorrect }),
       ],
       content: tile.content,

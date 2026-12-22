@@ -13,6 +13,28 @@
     </button>
   </div>
   <p>{{ about }}</p>
+  <div class="gap" *ngIf="tidy.style === 'spaced'">
+    <span id="tidy-gap">Space between notes</span>
+    <div class="rows" role="group" aria-labelledby="tidy-gap">
+      <button
+        type="button"
+        aria-label="Less space"
+        [disabled]="tidy.gap <= minGap"
+        (click)="tidy.setGap(tidy.gap - gapStep)"
+      >
+        −
+      </button>
+      <span aria-live="polite">{{ tidy.gap }} px</span>
+      <button
+        type="button"
+        aria-label="More space"
+        [disabled]="tidy.gap >= maxGap"
+        (click)="tidy.setGap(tidy.gap + gapStep)"
+      >
+        +
+      </button>
+    </div>
+  </div>
 
   <h3>Sections</h3>
   <p>Click here or on the board to add or remove one.</p>

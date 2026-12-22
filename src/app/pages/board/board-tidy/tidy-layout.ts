@@ -12,8 +12,9 @@ export interface Rect {
 }
 
 /** `rows`: items line up in rows, as many as the section needs.
- *  `columns`: even columns. `mosaic`: columns, long notes twice as wide. */
-export type TidyStyle = 'rows' | 'columns' | 'mosaic';
+ *  `columns`: even columns. `mosaic`: columns, long notes twice as wide.
+ *  `spaced`: nothing changes size or direction, only the gaps become equal. */
+export type TidyStyle = 'rows' | 'columns' | 'mosaic' | 'spaced';
 
 export interface TidyItem {
   id: string;
@@ -48,6 +49,8 @@ export interface TidyOptions {
   columnWidth: number;
   /** Numbers of rows picked by hand, by section id. */
   rows: ReadonlyMap<string, number>;
+  /** Space between neighbours in the `spaced` style. */
+  gap?: number;
 }
 
 export interface TidyResult {
@@ -412,6 +415,7 @@ function layout(
   });
   const count = section.items.length;
   if (!count && !inner.length) return null;
+  if (style === 'spaced') return spacedLayout(section, inner, options, rows);
 
   // Old positions as fractions of what the contents covered.
   const olds = [
@@ -522,6 +526,238 @@ function layout(
           );
         }
       });
+      return places;
+    },
+  };
+}
+
+/** Something to space out: a note, picture, drawing or a section inside. */
+export interface SpacedBlock {
+  id: string;
+  /** Where it is now. */
+  old: Rect;
+  /** Its size after tidying (a section inside may have been tidied). */
+  width: number;
+  height: number;
+}
+
+/** Share of the smaller one two must overlap by to count as side by side or
+ *  above each other. Less than that, they keep their angle. */
+const IN_LINE = 0.5;
+/** Steps at angles this close (radians, about 8°) get one shared angle. */
+const SAME_ANGLE = 0.14;
+
+/** Angles close to each other become their average, so stairs that were a
+ *  little crooked come out straight. */
+function shareAngles(angles: Map<number, number>): Map<number, number> {
+  const sorted = [...angles].sort((a, b) => a[1] - b[1]);
+  const result = new Map<number, number>();
+  let group: Array<[number, number]> = [];
+  const close = () => {
+    // Averaged as directions, so angles either side of ±180° work too.
+    const x = group.reduce((s, [, a]) => s + Math.cos(a), 0);
+    const y = group.reduce((s, [, a]) => s + Math.sin(a), 0);
+    const mean = Math.atan2(y, x);
+    for (const [id] of group) result.set(id, mean);
+    group = [];
+  };
+  for (const entry of sorted) {
+    if (group.length && entry[1] - group[0][1] > SAME_ANGLE) close();
+    group.push(entry);
+  }
+  if (group.length) close();
+  return result;
+}
+
+/**
+ * Even spacing: each block keeps its size and its direction from its nearest
+ * neighbour, and every gap becomes `gap`. Neighbours side by side get their
+ * tops in line, those above each other their left edges; stairs stay stairs.
+ * Returns top-left corners, with everything starting at (0, 0).
+ */
+export function spaceEvenly(
+  blocks: ReadonlyArray<SpacedBlock>,
+  gap: number,
+): { places: Map<string, { x: number; y: number }>; width: number; height: number } {
+  const n = blocks.length;
+  const places = new Map<string, { x: number; y: number }>();
+  if (!n) return { places, width: 0, height: 0 };
+  const middle = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+  /** Distance between the edges, with the middles breaking ties. */
+  const apart = (a: Rect, b: Rect) => {
+    const ma = middle(a);
+    const mb = middle(b);
+    const gx = Math.max(0, Math.abs(ma.x - mb.x) - (a.width + b.width) / 2);
+    const gy = Math.max(0, Math.abs(ma.y - mb.y) - (a.height + b.height) / 2);
+    return Math.hypot(gx, gy) + 1e-3 * Math.hypot(ma.x - mb.x, ma.y - mb.y);
+  };
+
+  // Connect each block to its closest neighbour (a minimum spanning tree),
+  // starting from the one at the top left.
+  let root = 0;
+  blocks.forEach((b, i) => {
+    if (b.old.x + b.old.y < blocks[root].old.x + blocks[root].old.y) root = i;
+  });
+  const parent: number[] = Array(n).fill(-1);
+  const distance = blocks.map((b) => apart(blocks[root].old, b.old));
+  const from: number[] = Array(n).fill(root);
+  const done = new Set([root]);
+  const order = [root];
+  while (order.length < n) {
+    let next = -1;
+    for (let i = 0; i < n; i++) {
+      if (!done.has(i) && (next < 0 || distance[i] < distance[next])) next = i;
+    }
+    parent[next] = from[next];
+    done.add(next);
+    order.push(next);
+    for (let i = 0; i < n; i++) {
+      if (done.has(i)) continue;
+      const d = apart(blocks[next].old, blocks[i].old);
+      if (d < distance[i]) {
+        distance[i] = d;
+        from[i] = next;
+      }
+    }
+  }
+
+  // How each block stands to the one it is connected to.
+  const kinds = new Map<number, 'side' | 'stacked' | 'angle'>();
+  const angles = new Map<number, number>();
+  for (const j of order.slice(1)) {
+    const a = blocks[parent[j]].old;
+    const b = blocks[j].old;
+    const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    const sideBySide = overlapY >= IN_LINE * Math.min(a.height, b.height);
+    const stacked = overlapX >= IN_LINE * Math.min(a.width, b.width);
+    const kind = sideBySide && !stacked ? 'side' : stacked && !sideBySide ? 'stacked' : 'angle';
+    kinds.set(j, kind);
+    if (kind === 'angle') {
+      const dx = middle(b).x - middle(a).x;
+      const dy = middle(b).y - middle(a).y;
+      angles.set(j, dx || dy ? Math.atan2(dy, dx) : 0);
+    }
+  }
+  const shared = shareAngles(angles);
+
+  const at: Rect[] = [];
+  at[root] = { x: 0, y: 0, width: blocks[root].width, height: blocks[root].height };
+  const tooClose = (r: Rect) =>
+    at.some(
+      (o) =>
+        !!o &&
+        !(
+          r.x >= o.x + o.width + gap - 0.5 ||
+          o.x >= r.x + r.width + gap - 0.5 ||
+          r.y >= o.y + o.height + gap - 0.5 ||
+          o.y >= r.y + r.height + gap - 0.5
+        ),
+    );
+
+  for (const j of order.slice(1)) {
+    const a = blocks[parent[j]].old;
+    const b = blocks[j].old;
+    const A = at[parent[j]];
+    const { width: w, height: h } = blocks[j];
+    const kind = kinds.get(j);
+    const dx = middle(b).x - middle(a).x;
+    const dy = middle(b).y - middle(a).y;
+
+    /** Its place, `extra` further away than the gap asks for. */
+    let placeAt: (extra: number) => Rect;
+    if (kind === 'side') {
+      placeAt = (extra) => ({
+        x: dx >= 0 ? A.x + A.width + gap + extra : A.x - gap - w - extra,
+        y: A.y,
+        width: w,
+        height: h,
+      });
+    } else if (kind === 'stacked') {
+      placeAt = (extra) => ({
+        x: A.x,
+        y: dy >= 0 ? A.y + A.height + gap + extra : A.y - gap - h - extra,
+        width: w,
+        height: h,
+      });
+    } else {
+      // At an angle, or lying on each other: the same direction between the
+      // middles, just far enough apart.
+      const angle = shared.get(j) ?? 0;
+      const ux = Math.cos(angle);
+      const uy = Math.sin(angle);
+      const along = Math.min(
+        Math.abs(ux) > 1e-6 ? ((A.width + w) / 2 + gap) / Math.abs(ux) : Infinity,
+        Math.abs(uy) > 1e-6 ? ((A.height + h) / 2 + gap) / Math.abs(uy) : Infinity,
+      );
+      const m = middle(A);
+      placeAt = (extra) => ({
+        x: m.x + (along + extra) * ux - w / 2,
+        y: m.y + (along + extra) * uy - h / 2,
+        width: w,
+        height: h,
+      });
+    }
+    // Something else already there: further out in the same direction.
+    let rect = placeAt(0);
+    const step = Math.max(4, gap / 4);
+    for (let k = 1; k <= 5000 && tooClose(rect); k++) rect = placeAt(k * step);
+    at[j] = rect;
+  }
+
+  const left = Math.min(...at.map((r) => r.x));
+  const top = Math.min(...at.map((r) => r.y));
+  blocks.forEach((b, i) =>
+    places.set(b.id, { x: Math.round(at[i].x - left), y: Math.round(at[i].y - top) }),
+  );
+  return {
+    places,
+    width: Math.round(Math.max(...at.map((r) => r.x + r.width)) - left),
+    height: Math.round(Math.max(...at.map((r) => r.y + r.height)) - top),
+  };
+}
+
+function spacedLayout(
+  section: TidySection,
+  inner: Array<{ child: TidySection; nameHeight: number; result: TidyResult | null }>,
+  options: TidyOptions,
+  rows: Map<string, number>,
+): TidyResult & { span: number } {
+  const blocks: SpacedBlock[] = [
+    ...section.items.map((i) => ({ id: i.id, old: i.old, width: i.old.width, height: i.old.height })),
+    // A section inside counts with its name above it.
+    ...inner.map(({ child, nameHeight, result }) => ({
+      id: child.id,
+      old: { ...child.old, y: child.old.y - nameHeight, height: child.old.height + nameHeight },
+      width: result?.width ?? child.old.width,
+      height: nameHeight + (result?.height ?? child.old.height),
+    })),
+  ];
+  const spaced = spaceEvenly(blocks, options.gap ?? 40);
+  const width = spaced.width + 2 * PADDING;
+  return {
+    span: Math.max(1, Math.round((width + GAP) / (options.columnWidth + GAP))),
+    width,
+    height: spaced.height + 2 * PADDING,
+    rows,
+    place: (x, y) => {
+      const places = new Map<string, Rect>();
+      for (const item of section.items) {
+        const p = spaced.places.get(item.id)!;
+        places.set(item.id, { ...item.old, x: x + PADDING + p.x, y: y + PADDING + p.y });
+      }
+      for (const { child, nameHeight, result } of inner) {
+        const p = spaced.places.get(child.id)!;
+        const frame = { x: x + PADDING + p.x, y: y + PADDING + p.y + nameHeight };
+        if (result) {
+          places.set(child.id, { ...frame, width: result.width, height: result.height });
+          result.place(frame.x, frame.y).forEach((rect, id) => places.set(id, rect));
+        } else {
+          movedWith(child, frame.x - child.old.x, frame.y - child.old.y).forEach((rect, id) =>
+            places.set(id, rect),
+          );
+        }
+      }
       return places;
     },
   };

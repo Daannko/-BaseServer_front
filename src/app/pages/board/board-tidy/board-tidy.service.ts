@@ -49,6 +49,11 @@ const SECTION_GAP = 60;
 /** A picture or drawing lying on a note by this much belongs to that note. */
 const ATTACHED = 0.6;
 const GLIDE_MS = 350;
+/** Space between notes in the even spacing style: steps and limits. */
+export const GAP_STEP = 20;
+export const MIN_GAP = 0;
+export const MAX_GAP = 400;
+const GAP_KEY = 'board.tidy.gap';
 
 /**
  * Tidy up: the board shows the result straight away, Keep or Cancel decides.
@@ -61,6 +66,8 @@ export class BoardTidyService {
   gliding = false;
   style: TidyStyle = 'rows';
   choices: TidyChoice[] = [];
+  /** Space between neighbours in the even spacing style. */
+  gap = readGap();
 
   private before = new Map<string, Saved>();
   private readonly rowsByHand = new Map<string, number>();
@@ -114,6 +121,14 @@ export class BoardTidyService {
 
   setStyle(style: TidyStyle): void {
     this.style = style;
+    this.refresh();
+  }
+
+  setGap(gap: number): void {
+    this.gap = Math.max(MIN_GAP, Math.min(MAX_GAP, Math.round(gap)));
+    try {
+      localStorage.setItem(GAP_KEY, String(this.gap));
+    } catch {}
     this.refresh();
   }
 
@@ -225,15 +240,17 @@ export class BoardTidyService {
   private arrange(): void {
     const chosen = new Set(this.choices.filter((c) => c.chosen).map((c) => c.id));
     const { tops, loose, attached } = this.collect(chosen);
-    const columnWidth = this.columnWidth(chosen);
+    // Even spacing keeps every size, so nothing needs measuring.
+    const spaced = this.style === 'spaced';
+    const columnWidth = spaced ? MIN_COLUMN : this.columnWidth(chosen);
     const all = flatten(tops);
-    for (const section of all) this.prepare(section, columnWidth);
+    if (!spaced) for (const section of all) this.prepare(section, columnWidth);
     for (const c of this.choices) {
       const s = all.find((t) => t.id === c.id);
       c.maxRows = s ? Math.max(1, Math.min(8, s.items.length + s.nested.length)) : 1;
     }
 
-    const options = { style: this.style, columnWidth, rows: this.rowsByHand };
+    const options = { style: this.style, columnWidth, rows: this.rowsByHand, gap: this.gap };
     const places = new Map<string, Rect>();
     const put = (found: Map<string, Rect>) => found.forEach((rect, id) => places.set(id, rect));
     const kept = this.remembered();
@@ -574,7 +591,7 @@ export class BoardTidyService {
   /** Changes when anything in the section, or how it is tidied, changes. */
   private mark(section: TidySection, chosen: ReadonlySet<string>): string {
     const { x, y } = section.old;
-    const parts: unknown[] = [this.style];
+    const parts: unknown[] = [this.style, this.style === 'spaced' ? this.gap : 0];
     for (const s of flatten([section])) {
       parts.push(s.id, chosen.has(s.id), this.style === 'rows' ? this.rowsByHand.get(s.id) ?? 0 : 0);
       parts.push(s.old.x - x, s.old.y - y, s.old.width, s.old.height);
@@ -588,6 +605,14 @@ export class BoardTidyService {
     for (const char of JSON.stringify(parts)) hash = ((hash * 33) ^ char.charCodeAt(0)) >>> 0;
     return hash.toString(36);
   }
+}
+
+function readGap(): number {
+  try {
+    const gap = parseInt(localStorage.getItem(GAP_KEY) ?? '', 10);
+    if (gap >= MIN_GAP && gap <= MAX_GAP) return gap;
+  } catch {}
+  return 40;
 }
 
 function flatten(sections: TidySection[]): TidySection[] {

@@ -1,10 +1,17 @@
 import { Injectable } from '@angular/core';
+import type { JSONContent } from '@tiptap/core';
 
 interface Rect {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+interface ContentChange {
+  id: string;
+  before: JSONContent;
+  after: JSONContent;
 }
 
 // ── Serializable history entries ───────────────────────────────────────────
@@ -14,14 +21,16 @@ type HistoryEntry =
   | { kind: 'rects'; items: Array<{ id: string; before: Rect; after: Rect }> }
   | { kind: 'delete'; itemIds: string[] }
   | { kind: 'create'; itemIds: string[] }
+  | { kind: 'content'; items: ContentChange[] }
   | { kind: 'groupMove'; items: Array<{ id: string; bx: number; by: number; ax: number; ay: number }> };
 
 /**
  * Undo/redo for board-level actions. All entries are serializable data — no
  * closures — so the stacks can survive a page refresh via sessionStorage.
  *
- * Text edits inside notes/sections are intentionally NOT recorded here — tiptap
- * editors keep their own history and handle Ctrl+Z while focused.
+ * Text typed inside notes/sections is intentionally NOT recorded here — tiptap
+ * editors keep their own history and handle Ctrl+Z while focused. Text replaced
+ * from outside an editor (Ask AI) is.
  */
 @Injectable({ providedIn: 'root' })
 export class BoardHistoryService {
@@ -47,6 +56,10 @@ export class BoardHistoryService {
 
   /** Called when redo restores an undone create. */
   onRedoCreate: ((itemId: string) => void) | null = null;
+
+  /** Called when a note was edited since its text was replaced, so an undo or
+   *  redo left it alone. */
+  onContentKept: (() => void) | null = null;
 
   get canUndo(): boolean { return this.undoStack.length > 0; }
   get canRedo(): boolean { return this.redoStack.length > 0; }
@@ -122,6 +135,11 @@ export class BoardHistoryService {
     this.push({ kind: 'rects', items });
   }
 
+  /** Text of notes replaced in one step. */
+  pushContent(items: ContentChange[]): void {
+    this.push({ kind: 'content', items });
+  }
+
   pushDelete(itemIds: string[]): void {
     this.push({ kind: 'delete', itemIds });
   }
@@ -145,8 +163,27 @@ export class BoardHistoryService {
     }
   }
 
+  /** Swaps `from` for the other side. A note edited since then is left alone:
+   *  going back would drop what was typed. */
+  private setContents(entry: { items: ContentChange[] }, from: 'before' | 'after'): void {
+    let skipped = false;
+    for (const change of entry.items) {
+      const it = this.getItemById?.(change.id);
+      if (!it) continue;
+      if (JSON.stringify(it['content']) === JSON.stringify(change[from])) {
+        it['content'] = change[from === 'after' ? 'before' : 'after'];
+      } else {
+        skipped = true;
+      }
+    }
+    if (skipped) this.onContentKept?.();
+  }
+
   private applyUndo(entry: HistoryEntry): void {
     switch (entry.kind) {
+      case 'content':
+        this.setContents(entry, 'after');
+        break;
       case 'rects':
         this.setRects(entry, 'before');
         break;
@@ -172,6 +209,9 @@ export class BoardHistoryService {
 
   private applyRedo(entry: HistoryEntry): void {
     switch (entry.kind) {
+      case 'content':
+        this.setContents(entry, 'before');
+        break;
       case 'rects':
         this.setRects(entry, 'after');
         break;
