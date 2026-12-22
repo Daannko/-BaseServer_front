@@ -643,10 +643,17 @@
           (click)="openQuizPopout()"
         >⇱</button>
         <button
+          class="quiz-head-btn quiz-head-btn--dock"
+          type="button"
+          *ngIf="quizPopout"
+          title="Back to side panel"
+          (click)="dockQuizToSide()"
+        >⇲ Side panel</button>
+        <button
           class="quiz-head-btn"
           type="button"
-          [title]="quizPopout ? 'Minimize to side panel' : 'Close quiz'"
-          (click)="quizPopout ? dockQuizToSide() : closeQuiz()"
+          title="Close quiz"
+          (click)="closeQuiz()"
         >
           <app-svg-icon icon="close-x"></app-svg-icon>
         </button>
@@ -666,7 +673,8 @@
         <div class="quiz-code-note" *ngIf="q.codeCheck?.keyChanged">
           Running the code corrected the answer to this question.
         </div>
-        <div class="quiz-tags" *ngIf="q.tags?.length">
+        <!-- A real exam doesn't say what a question is testing. -->
+        <div class="quiz-tags" *ngIf="q.tags?.length && !quiz!.examStyle">
           <span class="quiz-tag" *ngFor="let t of q.tags">{{ t }}</span>
         </div>
 
@@ -746,10 +754,17 @@
           (click)="openQuizPopout()"
         >⇱</button>
         <button
+          class="quiz-head-btn quiz-head-btn--dock"
+          type="button"
+          *ngIf="quizPopout"
+          title="Back to side panel"
+          (click)="dockQuizToSide()"
+        >⇲ Side panel</button>
+        <button
           class="quiz-head-btn"
           type="button"
-          [title]="quizPopout ? 'Minimize to side panel' : 'Close quiz'"
-          (click)="quizPopout ? dockQuizToSide() : closeQuiz()"
+          title="Close quiz"
+          (click)="closeQuiz()"
         >
           <app-svg-icon icon="close-x"></app-svg-icon>
         </button>

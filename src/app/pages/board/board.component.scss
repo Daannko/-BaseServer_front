@@ -3673,3 +3673,10 @@ input:focus-visible + .ai-toggle-box {
     cursor: pointer;
   }
 }
+
+.quiz-head-btn.quiz-head-btn--dock {
+  width: auto;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}

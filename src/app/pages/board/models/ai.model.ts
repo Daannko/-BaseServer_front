@@ -179,6 +179,8 @@ export interface QuizCodeIssue {
 
 /** Taking-mode quiz returned by generate. `id` is null when `persist: false`. */
 export interface QuizGenerateResponse {
+  /** Certification exam style: nothing on screen may hint at an answer. */
+  examStyle?: boolean;
   id: string | null;
   title: string;
   tags: string[];
@@ -196,6 +198,8 @@ export interface QuizGenerateResponse {
 
 /** Full stored quiz (detail fetch). */
 export interface Quiz {
+  /** Certification exam style: nothing on screen may hint at an answer. */
+  examStyle?: boolean;
   id: string;
   title: string;
   tags: string[];
